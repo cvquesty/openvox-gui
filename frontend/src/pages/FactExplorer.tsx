@@ -428,7 +428,7 @@ export function FactExplorerPage() {
               {!selectedFact && !namesLoading && (
                 <Alert variant="light" color="gray">
                   <Text size="sm" fw={500} mb={8}>Quick access to common facts:</Text>
-                  <Grid gutter="xs">
+                  <Grid gap="xs">
                     <Grid.Col span={6}>
                       <Stack gap={4}>
                         <Text size="xs" c="dimmed">System</Text>
