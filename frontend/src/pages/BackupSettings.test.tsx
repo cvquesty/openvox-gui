@@ -3,6 +3,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { MantineProvider } from '@mantine/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installDomShims } from '../test/domShims';
+import { notifications } from '@mantine/notifications';
 import { BackupSettings } from './BackupSettings';
 
 const api = vi.hoisted(() => ({
@@ -115,6 +116,33 @@ describe('Settings → Backup', () => {
       create?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
     expect(api.create).toHaveBeenCalledWith({ scope: 'gui', label: '' });
+  });
+
+  it('reports skipped paths when create returns warnings', async () => {
+    api.create.mockResolvedValue({
+      ...ROW,
+      id: '20260103T000000Z-gui-host',
+      warnings: ['skipped unreadable path /etc/systemd/system/openvox-gui.service: PermissionError'],
+    });
+    const el = await mount();
+    await act(async () => {
+      button(el, 'Create backup')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await Promise.resolve();
+    });
+    expect(notifications.show).toHaveBeenCalledWith(expect.objectContaining({
+      title: 'Backup created with warnings',
+      color: 'yellow',
+    }));
+    api.get.mockResolvedValue({
+      ...ROW,
+      entries: [],
+      warnings: ['skipped unreadable path /etc/systemd/system/openvox-gui.service: PermissionError'],
+    });
+    await act(async () => {
+      button(el, 'Inspect')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await Promise.resolve();
+    });
+    expect(el.querySelector('[data-testid="backup-warnings"]')?.textContent).toContain('openvox-gui.service');
   });
 
   it('verifies a backup', async () => {

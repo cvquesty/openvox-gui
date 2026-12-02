@@ -79,6 +79,14 @@ else
 fi
 
 echo
+echo "── backup unit mode and bolt group ──"
+if bash "$REPO_ROOT/tests/shell/test_backup_unit_mode.sh"; then
+  pass "test_backup_unit_mode.sh"
+else
+  fail "test_backup_unit_mode.sh"
+fi
+
+echo
 echo "── update_local.sh CA host from .env (#103) ──"
 if bash "$REPO_ROOT/tests/shell/test_update_local_ca_host.sh"; then
   pass "test_update_local_ca_host.sh"
