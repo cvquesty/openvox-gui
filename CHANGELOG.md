@@ -12,6 +12,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Backups failed on PostgreSQL consoles with a bare "pg_dump failed", and
+  the list stayed empty.** On a Postgres-backed (clustered) console the
+  create stopped at the database dump, so no archive was written. The
+  console typically had no PostgreSQL client: on Debian/Ubuntu
+  `/usr/bin/pg_dump` is the `postgresql-client-common` wrapper, which exits 1
+  until a `postgresql-client-<N>` package is installed. A client older than
+  the server, or a superuser-owned replication schema (Spock) in
+  `openvox_gui`, fails the same way. The backup now picks the newest working
+  `pg_dump` / `pg_restore` (`/usr/lib/postgresql/*/bin`, `/usr/pgsql-*/bin`,
+  `PATH`), checks it against the server major first, passes `sslmode` and
+  the other URL settings through libpq environment variables (password only
+  in `PGPASSWORD`), dumps schema `public` only, and reports failures as
+  `pg_dump not found on <host>; install the postgresql client package
+  (version N)` or `pg_dump failed (exit N): <stderr>. <hint>` with secrets
+  removed. New `scripts/ensure-pg-client.sh` installs the matching client;
+  `install.sh`, `scripts/update_local.sh`, and `scripts/deploy.sh` run it.
+  SQLite installs are unchanged.
+- **Backups made on one clustered console were missing from the list behind
+  the VIP.** Archives stay on the console that made them. The list now
+  merges every console in `cluster_config.json` and names consoles that did
+  not answer. Inspect, verify, download, restore, and delete run on the
+  owning console. The retention policy is saved on every console, and
+  `ovox backup prune` keeps the newest N per console. Backup ids use the
+  console FQDN so `openvox.<site-a>` and `openvox.<site-b>` cannot collide.
+- **Settings → Backup did not show failures or refresh after a create.**
+  The list refetches when a create finishes, success or failure. A running
+  backup appears in the list. A failure stays on screen with the API message.
+  Rows show date, label, scope, size, console (clustered), and a status
+  badge in larger text. Backup work no longer blocks the server event loop.
 - **Backup create returned 500 when a collected path was unreadable.**
   `POST /api/v1/backups` raised `PermissionError` on
   `/etc/systemd/system/openvox-gui.service` (mode 0640 root:root) and would

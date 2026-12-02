@@ -17,6 +17,7 @@ This guide helps you solve common problems with OpenVox GUI. Think of it as your
 7. [Display and UI Problems](#display-and-ui-problems)
 8. [Data and Report Issues](#data-and-report-issues)
 8a. [GUI node count ≠ PuppetDB](#gui-node-count--puppetdb)
+8b. [Backups](#backups)
 9. [Certificate Problems](#certificate-problems)
 10. [CA log noise (already signed / no CSR)](#ca-log-noise-already-signed--no-csr)
 11. [Update and Deployment Issues](#update-and-deployment-issues)
@@ -768,6 +769,41 @@ done
 Overview and Monitoring. Both must list the same Unreported certnames.
 
 Live-fleet rules and HAProxy vs DNS RR: [docs/FEATURES.md](docs/FEATURES.md#live-fleet-membership-cross-cutting-rule).
+
+## Backups
+
+### Problem: Settings → Backup says "pg_dump not found on <console>" or "pg_dump N … is older than the PostgreSQL M server"
+
+The GUI uses PostgreSQL (clustered consoles), so the console that took the
+request runs `pg_dump`. It needs the PostgreSQL client tools at the server's
+major version. On Debian/Ubuntu, `/usr/bin/pg_dump` exists even without them
+(it is a wrapper from `postgresql-client-common`).
+
+```bash
+sudo /opt/openvox-gui/scripts/ensure-pg-client.sh            # install
+sudo /opt/openvox-gui/scripts/ensure-pg-client.sh --check    # report only
+```
+
+If your repositories do not have that version, add the PGDG repository
+(apt.postgresql.org or yum.postgresql.org) and run it again. Do this on
+every console. Details: [docs/BACKUP.md](docs/BACKUP.md#postgresql-dumps-clustered-and-postgres-backed-installs).
+
+### Problem: "pg_dump failed (exit 1): …"
+
+The message carries pg_dump's own error and a hint. Common ones: wrong
+password or user in `OPENVOX_GUI_DATABASE_URL`, no `pg_hba.conf` entry for
+this console, SSL mode mismatch, or the database host is unreachable. The
+full scrubbed output is in `journalctl -u openvox-gui`.
+
+### Problem: A backup does not show in the list behind the VIP
+
+Each console keeps its own archives, and the list merges every console in
+`cluster_config.json` → `consoles`. Check that both console FQDNs are listed
+(Settings → Application → Cluster). A yellow "Some consoles did not answer"
+alert names a console the list could not reach; check that console's service
+and HTTPS on its GUI port from the other console.
+
+---
 
 ## Certificate Problems
 
