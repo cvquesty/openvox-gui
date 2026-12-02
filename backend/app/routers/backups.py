@@ -97,7 +97,9 @@ async def get_policy(user: str = Depends(_ADMIN)):
     service = build_service()
     try:
         policy = service.get_policy()
-    except BackupError as exc:
+    except Exception as exc:
+        if isinstance(exc, HTTPException):
+            raise
         _audit("backup_policy_read", user, None, False)
         raise _http(exc) from exc
     _audit("backup_policy_read", user, None, True)
@@ -109,7 +111,9 @@ async def put_policy(body: PolicyRequest, user: str = Depends(_ADMIN)):
     service = build_service()
     try:
         policy = service.set_policy(body.retention, body.schedule)
-    except BackupError as exc:
+    except Exception as exc:
+        if isinstance(exc, HTTPException):
+            raise
         _audit("backup_policy_write", user, None, False, detail=str(exc))
         raise _http(exc) from exc
     _audit("backup_policy_write", user, None, True, detail=f"retention={policy['retention']}")
@@ -122,7 +126,9 @@ async def list_backups(user: str = Depends(_ADMIN)):
     try:
         backups = service.list_backups()
         policy = service.get_policy()
-    except BackupError as exc:
+    except Exception as exc:
+        if isinstance(exc, HTTPException):
+            raise
         _audit("backup_list", user, None, False)
         raise _http(exc) from exc
     _audit("backup_list", user, None, True, detail=f"count={len(backups)}")
@@ -134,7 +140,9 @@ async def create_backup(body: CreateBackupRequest, user: str = Depends(_ADMIN)):
     service = build_service()
     try:
         created = service.create(scope=body.scope, label=body.label, created_by=user)
-    except (BackupError, BackupVerifyError, BackupCryptoError) as exc:
+    except Exception as exc:
+        if isinstance(exc, HTTPException):
+            raise
         _audit("backup_create", user, body.scope, False, detail=type(exc).__name__)
         raise _http(exc) from exc
     _audit("backup_create", user, created["id"], True, detail=f"scope={created['scope']}")
@@ -146,7 +154,9 @@ async def show_backup(backup_id: str, user: str = Depends(_ADMIN)):
     service = build_service()
     try:
         manifest = service.show(backup_id)
-    except (BackupError, BackupVerifyError, BackupCryptoError) as exc:
+    except Exception as exc:
+        if isinstance(exc, HTTPException):
+            raise
         _audit("backup_show", user, backup_id, False, detail=type(exc).__name__)
         raise _http(exc) from exc
     _audit("backup_show", user, backup_id, True)
@@ -159,7 +169,9 @@ async def download_backup(backup_id: str, request: Request, user: str = Depends(
     service = build_service()
     try:
         path = service.archive_path(backup_id)
-    except BackupError as exc:
+    except Exception as exc:
+        if isinstance(exc, HTTPException):
+            raise
         _audit("backup_download", user, backup_id, False)
         raise _http(exc) from exc
     _audit("backup_download", user, backup_id, True)
@@ -171,7 +183,9 @@ async def verify_backup(backup_id: str, user: str = Depends(_ADMIN)):
     service = build_service()
     try:
         result = service.verify(backup_id)
-    except (BackupError, BackupVerifyError, BackupCryptoError, BackupCompatibilityError) as exc:
+    except Exception as exc:
+        if isinstance(exc, HTTPException):
+            raise
         _audit("backup_verify", user, backup_id, False, detail=type(exc).__name__)
         raise _http(exc, verify=True) from exc
     _audit("backup_verify", user, backup_id, True)
@@ -189,7 +203,9 @@ async def restore_backup(backup_id: str, body: RestoreRequest, request: Request,
             confirm_token=body.confirm_token,
             created_by=user,
         )
-    except (BackupError, BackupVerifyError, BackupCryptoError, BackupCompatibilityError) as exc:
+    except Exception as exc:
+        if isinstance(exc, HTTPException):
+            raise
         _audit("backup_restore", user, backup_id, False, detail=type(exc).__name__)
         raise _http(exc) from exc
     action = "dry_run" if body.dry_run else "applied"
@@ -211,7 +227,9 @@ async def delete_backup(backup_id: str, user: str = Depends(_ADMIN)):
     service = build_service()
     try:
         service.delete(backup_id)
-    except BackupError as exc:
+    except Exception as exc:
+        if isinstance(exc, HTTPException):
+            raise
         _audit("backup_delete", user, backup_id, False)
         raise _http(exc) from exc
     _audit("backup_delete", user, backup_id, True)

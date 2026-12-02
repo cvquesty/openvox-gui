@@ -155,13 +155,15 @@ async def get_compliance(
         for row in trend_raw:
             unchanged = row.get("unchanged") or 0
             changed = row.get("changed") or 0
+            # Hourly chart count. The census list `compliant` stays a list
+            # so the response can call len() on it after this loop.
             if row.get("compliant") is not None:
-                compliant = row.get("compliant") or 0
+                bucket_compliant = row.get("compliant") or 0
             else:
-                compliant = unchanged + changed
+                bucket_compliant = unchanged + changed
             trend.append({
                 "timestamp": row.get("timestamp") or row.get("hour"),
-                "compliant": compliant,
+                "compliant": bucket_compliant,
                 "drifted": row.get("drifted") or 0,
                 "failed": row.get("failed") or 0,
                 "noop": row.get("noop") or 0,
