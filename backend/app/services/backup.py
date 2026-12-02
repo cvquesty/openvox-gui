@@ -1,0 +1,1214 @@
+"""OpenVox GUI backup service.
+
+One service backs ``/api/v1/backups`` and the offline ``ovox`` path.
+Archives are age-encrypted ``tar.zst`` files under ``data/backups/system/``.
+The passphrase is read from ``config/backup.conf`` (mode 0600) and is never
+written into the archive, the app database, or a log line.
+"""
+from __future__ import annotations
+
+import fcntl
+import json
+import logging
+import os
+import re
+import shutil
+import socket
+import sqlite3
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, Iterator, List, Optional, Tuple
+
+from sqlalchemy.engine.url import make_url
+
+from .. import __version__
+from .backup_format import (
+    FORMAT_VERSION,
+    BackupCompatibilityError,
+    BackupCryptoError,
+    BackupError,
+    BackupVerifyError,
+    age_decrypt,
+    age_encrypt,
+    assert_safe_destination,
+    destination_for_member,
+    file_mode_owner,
+    pack_tar_zst,
+    scrypt_log_n,
+    sha256_hex,
+    unpack_tar_zst,
+    validate_member_name,
+    MemberBytes,
+)
+
+logger = logging.getLogger("openvox_gui.backup")
+
+_ID_RE = re.compile(r"^[0-9]{8}T[0-9]{6}Z-(?:gui|estate)-[A-Za-z0-9._-]+$")
+_HOST_RE = re.compile(r"[^A-Za-z0-9._-]")
+_SCHEDULE_RE = re.compile(r"^[A-Za-z0-9*:,./_ +-]{1,64}$")
+DEFAULT_RETENTION = 5
+CONFIRM_TTL_SECONDS = 900
+_ADVISORY_LOCK_KEY = 0x4F56424B  # stable key for pg_try_advisory_lock
+
+# Tier 2 local paths. Remote hosts are recorded, not contacted.
+_ESTATE_LOCAL = {
+    "ca": [Path("/etc/puppetlabs/puppetserver/ca")],
+    "server": [
+        Path("/etc/puppetlabs/puppet/puppet.conf"),
+        Path("/etc/puppetlabs/puppet/hiera.yaml"),
+        Path("/etc/puppetlabs/puppet/custom_trusted_oid_mapping.yaml"),
+        Path("/etc/puppetlabs/puppetserver/conf.d"),
+        Path("/etc/puppetlabs/r10k/r10k.yaml"),
+    ],
+    "puppetdb": [Path("/etc/puppetlabs/puppetdb/conf.d")],
+}
+
+_SYSTEMD_UNITS = (
+    "openvox-gui.service",
+    "openvox-gui-fleet-health.service",
+    "openvox-gui-fleet-health.timer",
+    "openvox-repo-sync.service",
+    "openvox-repo-sync.timer",
+)
+_PKG_CONF = "openvox-pkgs-webserver.conf"
+_BOLT_FILES = (
+    "inventory.yaml",
+    "bolt-project.yaml",
+    "openvox-gui-estate.yaml",
+    "id_bolt",
+    ".bolt_token",
+)
+
+
+def hostname_token() -> str:
+    raw = socket.gethostname().split(".")[0]
+    cleaned = _HOST_RE.sub("", raw) or "localhost"
+    return cleaned[:40]
+
+
+def sqlite_path(database_url: str) -> Optional[Path]:
+    try:
+        url = make_url(database_url)
+    except Exception:
+        return None
+    if not url.drivername.startswith("sqlite"):
+        return None
+    if not url.database or url.database == ":memory:":
+        return None
+    return Path(url.database)
+
+
+def uses_postgres(database_url: str) -> bool:
+    try:
+        return make_url(database_url).drivername.startswith("postgres")
+    except Exception:
+        return database_url.startswith("postgres")
+
+
+def postgres_dump_command(database_url: str) -> Tuple[List[str], Dict[str, str]]:
+    """pg_dump argv and env. The password is only placed in ``PGPASSWORD``."""
+    url = make_url(database_url)
+    cmd = ["pg_dump", "-Fc", "--no-password", "-d", url.database or "openvox_gui"]
+    if url.host:
+        cmd.extend(["-h", url.host])
+    if url.port:
+        cmd.extend(["-p", str(url.port)])
+    if url.username:
+        cmd.extend(["-U", url.username])
+    env = os.environ.copy()
+    if url.password:
+        env["PGPASSWORD"] = url.password
+    return cmd, env
+
+
+def postgres_restore_command(database_url: str, dump_path: Path) -> Tuple[List[str], Dict[str, str]]:
+    url = make_url(database_url)
+    cmd = [
+        "pg_restore",
+        "--no-password",
+        "--clean",
+        "--if-exists",
+        "-d",
+        url.database or "openvox_gui",
+    ]
+    if url.host:
+        cmd.extend(["-h", url.host])
+    if url.port:
+        cmd.extend(["-p", str(url.port)])
+    if url.username:
+        cmd.extend(["-U", url.username])
+    cmd.append(str(dump_path))
+    env = os.environ.copy()
+    if url.password:
+        env["PGPASSWORD"] = url.password
+    return cmd, env
+
+
+def dump_sqlite(src: Path, dest: Path) -> None:
+    """SQLite online backup API. Never a raw file copy of a live database."""
+    if not src.is_file():
+        raise BackupError("SQLite database is missing")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    source = sqlite3.connect(str(src))
+    try:
+        target = sqlite3.connect(str(dest))
+        try:
+            source.backup(target)
+        finally:
+            target.close()
+    finally:
+        source.close()
+
+
+def restore_sqlite(src: Path, dest: Path) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    source = sqlite3.connect(str(src))
+    try:
+        target = sqlite3.connect(str(dest))
+        try:
+            source.backup(target)
+        finally:
+            target.close()
+    finally:
+        source.close()
+
+
+def dump_postgres(database_url: str, dest: Path) -> None:
+    cmd, env = postgres_dump_command(database_url)
+    logger.info("backup pg_dump -Fc database=%s", make_url(database_url).database)
+    try:
+        proc = subprocess.run(cmd, capture_output=True, env=env, check=False)
+    except FileNotFoundError as exc:
+        raise BackupError("pg_dump is not installed") from exc
+    if proc.returncode != 0:
+        raise BackupError("pg_dump failed")
+    dest.write_bytes(proc.stdout)
+
+
+def restore_postgres(database_url: str, dump_path: Path) -> None:
+    cmd, env = postgres_restore_command(database_url, dump_path)
+    logger.info("backup pg_restore database=%s", make_url(database_url).database)
+    try:
+        proc = subprocess.run(cmd, capture_output=True, env=env, check=False)
+    except FileNotFoundError as exc:
+        raise BackupError("pg_restore is not installed") from exc
+    if proc.returncode != 0:
+        raise BackupError("pg_restore failed")
+
+
+def alembic_script_revisions() -> set:
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+
+    backend = Path(__file__).resolve().parents[2]
+    cfg = Config(str(backend / "alembic.ini"))
+    cfg.set_main_option("script_location", str(backend / "alembic"))
+    script = ScriptDirectory.from_config(cfg)
+    return {rev.revision for rev in script.walk_revisions()}
+
+
+def read_alembic_revision(database_url: str) -> str:
+    path = sqlite_path(database_url)
+    if path is not None and path.is_file():
+        try:
+            con = sqlite3.connect(str(path))
+            try:
+                row = con.execute("SELECT version_num FROM alembic_version").fetchone()
+            finally:
+                con.close()
+        except sqlite3.Error:
+            return "none"
+        if row and row[0]:
+            return str(row[0])
+        return "none"
+    return "unknown"
+
+
+def run_alembic_upgrade() -> None:
+    """Apply ``alembic upgrade head`` against the database in the environment."""
+    backend = Path(__file__).resolve().parents[2]
+    cmd = [sys.executable, "-m", "alembic", "upgrade", "head"]
+    proc = subprocess.run(cmd, cwd=str(backend), capture_output=True, text=True, check=False)
+    if proc.returncode != 0:
+        logger.error("alembic upgrade head failed rc=%s", proc.returncode)
+        raise BackupError("alembic upgrade head failed")
+
+
+def schedule_restart() -> bool:
+    """Ask systemd to restart the GUI after a restore, when that is enabled.
+
+    ``OPENVOX_GUI_BACKUP_RESTART=0`` skips the restart (tests and operators
+    who restart by hand). The default attempts ``systemd-run`` and ignores
+    a missing init system.
+    """
+    flag = os.environ.get("OPENVOX_GUI_BACKUP_RESTART", "1").strip().lower()
+    if flag in ("0", "false", "no", "off"):
+        return False
+    systemd_run = shutil.which("systemd-run")
+    if not systemd_run:
+        return False
+    try:
+        subprocess.Popen(
+            [systemd_run, "--on-active=2s", "systemctl", "restart", "openvox-gui.service"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except Exception:
+        logger.warning("Could not schedule openvox-gui restart after restore")
+        return False
+    return True
+
+
+def check_compatible(manifest: Dict[str, Any], current_mode: str) -> None:
+    try:
+        version = int(manifest.get("format_version") or 0)
+    except (TypeError, ValueError) as exc:
+        raise BackupCompatibilityError("backup format is not supported") from exc
+    if version > FORMAT_VERSION:
+        raise BackupCompatibilityError("backup format is newer than this GUI")
+    if version < 1:
+        raise BackupCompatibilityError("backup format is not supported")
+    mode = manifest.get("mode")
+    if mode not in ("single", "clustered"):
+        raise BackupCompatibilityError("backup mode is missing")
+    if mode != current_mode:
+        raise BackupCompatibilityError(
+            f"backup mode {mode} does not match this install ({current_mode})"
+        )
+    rev = str(manifest.get("alembic_revision") or "none")
+    if rev not in ("none", "unknown", ""):
+        try:
+            known = alembic_script_revisions()
+        except Exception as exc:
+            raise BackupError("could not read local alembic history") from exc
+        if rev not in known:
+            raise BackupCompatibilityError("backup schema is newer than this GUI")
+
+
+def verify_members(manifest: Dict[str, Any], members: Dict[str, bytes]) -> None:
+    entries = manifest.get("entries")
+    if not isinstance(entries, list) or not entries:
+        raise BackupVerifyError("manifest entries are missing")
+    seen = set()
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise BackupVerifyError("manifest entry is invalid")
+        name = entry.get("path")
+        validate_member_name(str(name))
+        if name not in members:
+            raise BackupVerifyError("manifest entry is missing from the archive")
+        if sha256_hex(members[name]) != entry.get("sha256"):
+            raise BackupVerifyError("archive checksum mismatch")
+        if "mode" not in entry or "owner" not in entry:
+            raise BackupVerifyError("manifest entry is missing mode or owner")
+        seen.add(name)
+    for name in members:
+        if name == "manifest.json":
+            continue
+        if name not in seen:
+            raise BackupVerifyError("archive has an unexpected member")
+
+
+def parse_passphrase(text: str) -> str:
+    """Read a passphrase from backup.conf contents. Never log the result."""
+    chosen: Optional[str] = None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("passphrase="):
+            value = line.split("=", 1)[1].strip()
+        elif "=" in line:
+            continue
+        else:
+            value = line
+        if value in ("", "<placeholder>"):
+            continue
+        if chosen is not None:
+            raise BackupError("config/backup.conf has more than one passphrase")
+        chosen = value
+    if not chosen:
+        raise BackupError("config/backup.conf has no passphrase")
+    if "\n" in chosen or "\x00" in chosen:
+        raise BackupError("config/backup.conf passphrase is invalid")
+    return chosen
+
+
+class BackupService:
+    def __init__(
+        self,
+        install_root: Optional[os.PathLike] = None,
+        data_dir: Optional[os.PathLike] = None,
+        database_url: Optional[str] = None,
+    ):
+        from ..config import settings
+
+        self.data_dir = Path(data_dir or settings.data_dir)
+        if install_root:
+            self.install_root = Path(install_root)
+        else:
+            env_root = os.environ.get("OPENVOX_GUI_ROOT", "").strip()
+            if env_root:
+                self.install_root = Path(env_root)
+            elif self.data_dir.name == "data":
+                self.install_root = self.data_dir.parent
+            else:
+                self.install_root = self.data_dir
+        self.database_url = settings.database_url if database_url is None else database_url
+        self.system_dir = self.data_dir / "backups" / "system"
+        self._protect_ids: set = set()
+        self._maint_orig = None
+
+    # ── passphrase and layout ──────────────────────────────────────────
+
+    @property
+    def passphrase_path(self) -> Path:
+        return self.install_root / "config" / "backup.conf"
+
+    def read_passphrase(self) -> str:
+        path = self.passphrase_path
+        if path.is_symlink():
+            raise BackupError("config/backup.conf must not be a symlink")
+        if not path.is_file():
+            raise BackupError("config/backup.conf is missing")
+        mode = stat.S_IMODE(path.stat().st_mode)
+        if mode != 0o600:
+            raise BackupError("config/backup.conf must be mode 0600")
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError as exc:
+            raise BackupError("config/backup.conf is unreadable") from exc
+        return parse_passphrase(text)
+
+    def current_mode(self) -> str:
+        if uses_postgres(self.database_url):
+            return "clustered"
+        cfg = self.cluster_config()
+        if cfg.get("deployment_mode") == "clustered" or cfg.get("database_backend") == "postgresql":
+            return "clustered"
+        return "single"
+
+    def cluster_config(self) -> Dict[str, Any]:
+        path = self.data_dir / "cluster_config.json"
+        if not path.is_file():
+            return {"deployment_mode": "single", "database_backend": "sqlite"}
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return {"deployment_mode": "single", "database_backend": "sqlite"}
+        return data if isinstance(data, dict) else {"deployment_mode": "single"}
+
+    def _ensure_dir(self) -> None:
+        self.system_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            os.chmod(self.system_dir, 0o700)
+        except OSError:
+            pass
+
+    # ── policy, list, prune ────────────────────────────────────────────
+
+    def policy_path(self) -> Path:
+        return self.system_dir / "policy.json"
+
+    def get_policy(self) -> Dict[str, Any]:
+        self._ensure_dir()
+        path = self.policy_path()
+        if not path.is_file():
+            return {"retention": DEFAULT_RETENTION, "schedule": "nightly"}
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return {"retention": DEFAULT_RETENTION, "schedule": "nightly"}
+        retention = int(data.get("retention") or DEFAULT_RETENTION)
+        schedule = str(data.get("schedule") or "nightly")
+        return {"retention": retention, "schedule": schedule}
+
+    def set_policy(self, retention: int, schedule: str) -> Dict[str, Any]:
+        if retention < 1 or retention > 100:
+            raise BackupError("retention must be between 1 and 100")
+        schedule = (schedule or "").strip()
+        if not _SCHEDULE_RE.match(schedule):
+            raise BackupError("schedule is invalid")
+        self._ensure_dir()
+        payload = {"retention": int(retention), "schedule": schedule}
+        self._write_json(self.policy_path(), payload, mode=0o644)
+        return payload
+
+    def list_backups(self) -> List[Dict[str, Any]]:
+        self._ensure_dir()
+        rows = []
+        for path in self.system_dir.glob("*.ovbk"):
+            if not _ID_RE.match(path.stem) or ".." in path.stem:
+                continue
+            sidecar = self._sidecar(path.stem)
+            meta: Dict[str, Any] = {}
+            if sidecar.is_file():
+                try:
+                    meta = json.loads(sidecar.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError):
+                    meta = {}
+            rows.append(self._summary(path.stem, path, meta))
+        rows.sort(key=lambda row: (row.get("created_at") or "", row["id"]))
+        return rows
+
+    def _summary(self, backup_id: str, path: Path, manifest: Dict[str, Any]) -> Dict[str, Any]:
+        return {
+            "id": backup_id,
+            "scope": manifest.get("scope") or _scope_from_id(backup_id),
+            "mode": manifest.get("mode") or "",
+            "label": manifest.get("label") or "",
+            "created_at": manifest.get("created_at") or "",
+            "created_by": manifest.get("created_by") or "",
+            "hostname": manifest.get("hostname") or "",
+            "gui_version": manifest.get("gui_version") or "",
+            "alembic_revision": manifest.get("alembic_revision") or "",
+            "size": path.stat().st_size if path.is_file() else 0,
+            "format_version": manifest.get("format_version") or FORMAT_VERSION,
+        }
+
+    def prune(self, keep: Optional[int] = None) -> Dict[str, Any]:
+        if keep is None:
+            keep = int(self.get_policy()["retention"])
+        if keep < 1:
+            raise BackupError("keep must be at least 1")
+        rows = self.list_backups()
+        protected = set(self._protect_ids)
+        # Newest last in list_backups (sorted ascending). Keep the tail.
+        victims = [row for row in rows if row["id"] not in protected]
+        removed = []
+        extra = len(victims) - keep
+        for row in victims[: max(extra, 0)]:
+            self.delete(row["id"])
+            removed.append(row["id"])
+        return {"kept": keep, "removed": removed, "remaining": len(self.list_backups())}
+
+    def delete(self, backup_id: str) -> None:
+        path = self._path_for(backup_id)
+        if not path.is_file():
+            raise BackupError("backup not found")
+        path.unlink()
+        sidecar = self._sidecar(backup_id)
+        if sidecar.is_file():
+            sidecar.unlink()
+
+    # ── create / verify ────────────────────────────────────────────────
+
+    def create(
+        self,
+        scope: str = "gui",
+        label: str = "",
+        created_by: str = "unknown",
+        created_at: Optional[datetime] = None,
+        apply_retention: bool = True,
+    ) -> Dict[str, Any]:
+        if scope not in ("gui", "estate"):
+            raise BackupError("scope must be gui or estate")
+        passphrase = self.read_passphrase()
+        when = created_at or datetime.now(timezone.utc)
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=timezone.utc)
+        when = when.astimezone(timezone.utc)
+        backup_id = self._new_id(scope, when)
+        mode = self.current_mode()
+        files = self._collect_files(scope)
+        db_name, db_bytes, db_mode, db_owner = self._dump_database()
+        files[db_name] = (db_bytes, db_mode, db_owner)
+        if scope == "estate":
+            files.update(self._estate_members())
+        entries = []
+        for name, (data, mode_s, owner) in sorted(files.items()):
+            validate_member_name(name)
+            entries.append({
+                "path": name,
+                "sha256": sha256_hex(data),
+                "mode": mode_s,
+                "owner": owner,
+            })
+        manifest = {
+            "format_version": FORMAT_VERSION,
+            "gui_version": __version__,
+            "alembic_revision": read_alembic_revision(self.database_url),
+            "scope": scope,
+            "mode": mode,
+            "hostname": socket.gethostname(),
+            "created_at": when.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "created_by": created_by or "unknown",
+            "label": _clean_label(label),
+            "entries": entries,
+        }
+        if scope == "estate":
+            manifest["estate"] = {
+                "status": "scaffolded",
+                "note": _ESTATE_NOTE,
+            }
+        manifest_bytes = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode("utf-8")
+        members = [MemberBytes("manifest.json", manifest_bytes, "0644", "0:0")]
+        for name, (data, mode_s, owner) in sorted(files.items()):
+            members.append(MemberBytes(name, data, mode_s, owner))
+        plaintext = pack_tar_zst(members)
+        blob = age_encrypt(plaintext, passphrase, log_n=scrypt_log_n())
+        # Verify before the archive is published, as scheduled creates must.
+        self._verify_blob(blob, passphrase)
+        self._ensure_dir()
+        dest = self._path_for(backup_id)
+        self._atomic_bytes(dest, blob, mode=0o600)
+        self._write_json(self._sidecar(backup_id), manifest, mode=0o640)
+        logger.info("backup created id=%s scope=%s mode=%s bytes=%s", backup_id, scope, mode, len(blob))
+        if apply_retention:
+            self.prune()
+        return self._summary(backup_id, dest, manifest)
+
+    def verify(self, backup_id: str) -> Dict[str, Any]:
+        manifest = self._open_id(backup_id)
+        check_compatible(manifest, self.current_mode())
+        return {"ok": True, "id": backup_id, "manifest": _public_manifest(manifest)}
+
+    def verify_file(self, path: Path) -> Dict[str, Any]:
+        blob = self._read_archive_file(path)
+        manifest = self._verify_blob(blob, self.read_passphrase())
+        check_compatible(manifest, self.current_mode())
+        return {"ok": True, "id": path.name, "manifest": _public_manifest(manifest)}
+
+    def show(self, backup_id: str) -> Dict[str, Any]:
+        manifest = self._open_id(backup_id)
+        public = _public_manifest(manifest)
+        public["id"] = backup_id
+        return public
+
+    def archive_path(self, backup_id: str) -> Path:
+        path = self._path_for(backup_id)
+        if not path.is_file():
+            raise BackupError("backup not found")
+        return path
+
+    # ── restore ────────────────────────────────────────────────────────
+
+    def restore(
+        self,
+        backup_id: Optional[str] = None,
+        file_path: Optional[Path] = None,
+        dry_run: bool = False,
+        confirm_token: Optional[str] = None,
+        created_by: str = "unknown",
+    ) -> Dict[str, Any]:
+        if file_path is not None:
+            blob = self._read_archive_file(file_path)
+            source_id = file_path.name
+        else:
+            if not backup_id:
+                raise BackupError("backup id is required")
+            path = self.archive_path(backup_id)
+            blob = path.read_bytes()
+            source_id = backup_id
+        digest = sha256_hex(blob)
+        try:
+            manifest, members = self._decrypt_members(blob, self.read_passphrase())
+        except BackupCryptoError:
+            raise
+        except (BackupVerifyError, BackupCompatibilityError):
+            raise
+        verify_members(manifest, members)
+        check_compatible(manifest, self.current_mode())
+        self._check_database_shape(manifest, members)
+        plan = self._plan(source_id, manifest, members)
+        if dry_run:
+            token = self._issue_confirm(source_id, digest)
+            return {"dry_run": True, "confirm_token": token, "plan": plan}
+        if not confirm_token:
+            raise BackupError("restore requires a confirm token from a dry run")
+        self._consume_confirm(confirm_token, source_id, digest)
+        return self._apply_restore(source_id, manifest, members, created_by, plan)
+
+    def _apply_restore(self, source_id, manifest, members, created_by, plan) -> Dict[str, Any]:
+        """Maintenance flag, pre-restore backup, then files, database, alembic.
+
+        Decryption and checksums have already succeeded, so a wrong passphrase
+        never reaches this method and never touches destination state.
+        """
+        mutated = False
+        self._protect_ids.add(source_id if _ID_RE.match(source_id or "") else "")
+        try:
+            with self._restore_lock():
+                self._enable_maintenance(created_by)
+                try:
+                    pre = self.create(
+                        scope=manifest.get("scope") or "gui",
+                        label="pre-restore",
+                        created_by=created_by,
+                        apply_retention=False,
+                    )
+                    mutated = True
+                    self._apply_files(manifest, members)
+                    self._restore_database(members)
+                    run_alembic_upgrade()
+                    mutated = False
+                    self._disable_maintenance()
+                    restarted = schedule_restart()
+                except Exception:
+                    if not mutated:
+                        self._disable_maintenance()
+                    raise
+                finally:
+                    # Put the process-wide maintenance paths back even when the
+                    # flag itself stays raised after a partial restore.
+                    self._release_maintenance_paths()
+        finally:
+            self._protect_ids.discard(source_id)
+        logger.info("backup restored id=%s pre=%s", source_id, pre["id"])
+        return {
+            "ok": True,
+            "id": source_id,
+            "pre_restore_id": pre["id"],
+            "restart_scheduled": restarted,
+            "plan": plan,
+        }
+
+    def _apply_files(self, manifest: Dict[str, Any], members: Dict[str, bytes]) -> None:
+        for entry in manifest["entries"]:
+            name = entry["path"]
+            dest = destination_for_member(name)
+            if dest is None:
+                continue
+            assert_safe_destination(dest)
+            target = Path(dest)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            assert_safe_destination(dest)
+            if target.is_symlink():
+                raise BackupVerifyError("archive destination is a symlink: " + dest)
+            tmp_name = "." + target.name + ".ovbk-restore"
+            tmp = target.with_name(tmp_name)
+            if tmp.is_symlink():
+                raise BackupVerifyError("archive destination is a symlink")
+            with open(tmp, "wb") as handle:
+                handle.write(members[name])
+                handle.flush()
+                os.fsync(handle.fileno())
+            mode = str(entry.get("mode") or "0644")
+            os.chmod(tmp, int(mode, 8))
+            _chown(tmp, str(entry.get("owner") or ""))
+            os.replace(tmp, target)
+
+    def _restore_database(self, members: Dict[str, bytes]) -> None:
+        if "db/openvox_gui.sqlite" in members:
+            dest = sqlite_path(self.database_url)
+            if dest is None:
+                raise BackupCompatibilityError("archive database does not match this install")
+            assert_safe_destination(str(dest))
+            with tempfile.TemporaryDirectory(prefix="openvox-restore-db-") as tmp:
+                src = Path(tmp) / "openvox_gui.sqlite"
+                src.write_bytes(members["db/openvox_gui.sqlite"])
+                restore_sqlite(src, dest)
+            return
+        if "db/openvox_gui.pgdump" in members:
+            if not uses_postgres(self.database_url):
+                raise BackupCompatibilityError("archive database does not match this install")
+            with tempfile.TemporaryDirectory(prefix="openvox-restore-db-") as tmp:
+                src = Path(tmp) / "openvox_gui.pgdump"
+                src.write_bytes(members["db/openvox_gui.pgdump"])
+                restore_postgres(self.database_url, src)
+            return
+        raise BackupVerifyError("archive has no database dump")
+
+    def _check_database_shape(self, manifest: Dict[str, Any], members: Dict[str, bytes]) -> None:
+        mode = manifest.get("mode")
+        if mode == "single" and "db/openvox_gui.sqlite" not in members:
+            raise BackupVerifyError("archive has no SQLite dump")
+        if mode == "clustered" and "db/openvox_gui.pgdump" not in members:
+            raise BackupVerifyError("archive has no Postgres dump")
+
+    def _plan(self, source_id: str, manifest: Dict[str, Any], members: Dict[str, bytes]) -> Dict[str, Any]:
+        file_count = sum(1 for name in members if name.startswith("files/"))
+        if "db/openvox_gui.sqlite" in members:
+            database = "sqlite"
+        elif "db/openvox_gui.pgdump" in members:
+            database = "postgres"
+        else:
+            database = "absent"
+        return {
+            "id": source_id,
+            "scope": manifest.get("scope"),
+            "mode": manifest.get("mode"),
+            "gui_version": manifest.get("gui_version"),
+            "alembic_revision": manifest.get("alembic_revision"),
+            "label": manifest.get("label") or "",
+            "created_at": manifest.get("created_at"),
+            "file_count": file_count,
+            "database": database,
+            "hostname": manifest.get("hostname"),
+        }
+
+    # ── maintenance and cluster lock ───────────────────────────────────
+
+    def _enable_maintenance(self, user: str) -> None:
+        from ..utils import maintenance as maint
+
+        expected = Path(self.data_dir)
+        if Path(maint.MAINTENANCE_STATE_PATH).parent != expected:
+            self._maint_orig = (maint.MAINTENANCE_STATE_PATH, maint.MAINTENANCE_FLAG_PATH)
+            maint.MAINTENANCE_STATE_PATH = expected / "maintenance.json"
+            maint.MAINTENANCE_FLAG_PATH = expected / "maintenance.flag"
+        maint.enable_maintenance(
+            message="OpenVox GUI restore in progress",
+            activated_by=user or "backup",
+        )
+        logger.info("backup restore raised maintenance flag")
+
+    def _disable_maintenance(self) -> None:
+        from ..utils import maintenance as maint
+
+        maint.disable_maintenance()
+        logger.info("backup restore cleared maintenance flag")
+
+    def _release_maintenance_paths(self) -> None:
+        from ..utils import maintenance as maint
+
+        if self._maint_orig:
+            maint.MAINTENANCE_STATE_PATH, maint.MAINTENANCE_FLAG_PATH = self._maint_orig
+            self._maint_orig = None
+
+    @contextmanager
+    def _restore_lock(self) -> Iterator[None]:
+        """One restore at a time. Clustered installs also take a Postgres advisory lock."""
+        self._ensure_dir()
+        if self.current_mode() == "clustered" and not uses_postgres(self.database_url):
+            raise BackupError("clustered restore requires the shared Postgres database lock")
+        lock_path = self.system_dir / "restore.lock"
+        handle = open(lock_path, "a+")
+        conn = None
+        try:
+            try:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise BackupError("another restore holds the maintenance lock") from exc
+            handle.seek(0)
+            handle.truncate()
+            handle.write(json.dumps({
+                "hostname": socket.gethostname(),
+                "pid": os.getpid(),
+                "started_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            }))
+            handle.flush()
+            if self.current_mode() == "clustered":
+                conn = self._postgres_advisory_lock()
+            yield
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+            try:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            except OSError:
+                pass
+            handle.close()
+
+    def _postgres_advisory_lock(self):
+        """Return an open connection holding pg_try_advisory_lock, or raise."""
+        import psycopg2
+
+        url = make_url(self.database_url)
+        kwargs = {
+            "dbname": url.database or "openvox_gui",
+            "user": url.username or None,
+            "password": url.password or None,
+            "host": url.host or None,
+            "port": url.port or None,
+        }
+        kwargs = {key: value for key, value in kwargs.items() if value}
+        try:
+            conn = psycopg2.connect(**kwargs)
+        except Exception as exc:
+            raise BackupError("clustered restore could not lock the shared database") from exc
+        conn.autocommit = True
+        cur = conn.cursor()
+        cur.execute("SELECT pg_try_advisory_lock(%s)", (_ADVISORY_LOCK_KEY,))
+        row = cur.fetchone()
+        if not row or not row[0]:
+            conn.close()
+            raise BackupError("another console holds the clustered restore lock")
+        return conn
+
+    # ── confirm tokens ─────────────────────────────────────────────────
+
+    def _token_path(self) -> Path:
+        return self.system_dir / "confirm-tokens.json"
+
+    def _load_tokens(self) -> Dict[str, Any]:
+        path = self._token_path()
+        if not path.is_file():
+            return {}
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def _issue_confirm(self, backup_id: str, digest: str) -> str:
+        import secrets
+
+        self._ensure_dir()
+        token = secrets.token_urlsafe(32)
+        store = self._load_tokens()
+        now = time.time()
+        store = {
+            key: value
+            for key, value in store.items()
+            if isinstance(value, dict) and float(value.get("exp") or 0) > now
+        }
+        store[token] = {"id": backup_id, "sha256": digest, "exp": now + CONFIRM_TTL_SECONDS}
+        self._write_json(self._token_path(), store, mode=0o600)
+        return token
+
+    def _consume_confirm(self, token: str, backup_id: str, digest: str) -> None:
+        store = self._load_tokens()
+        row = store.pop(token, None)
+        self._write_json(self._token_path(), store, mode=0o600)
+        if not isinstance(row, dict):
+            raise BackupError("restore confirm token is missing or expired")
+        if row.get("id") != backup_id or row.get("sha256") != digest:
+            raise BackupError("restore confirm token is missing or expired")
+        if float(row.get("exp") or 0) < time.time():
+            raise BackupError("restore confirm token is missing or expired")
+
+    # ── collection ─────────────────────────────────────────────────────
+
+    def _collect_files(self, scope: str) -> Dict[str, Tuple[bytes, str, str]]:
+        found: Dict[str, Tuple[bytes, str, str]] = {}
+        for path in self._gui_paths():
+            self._add_path(path, found)
+        if scope == "estate":
+            for paths in _ESTATE_LOCAL.values():
+                for path in paths:
+                    self._add_path(path, found, walk_root=path if path.is_dir() else None)
+            code = self._code_refs()
+            payload = (json.dumps(code, indent=2, sort_keys=True) + "\n").encode("utf-8")
+            found["estate/code-refs.json"] = (payload, "0644", "0:0")
+        return found
+
+    def _estate_members(self) -> Dict[str, Tuple[bytes, str, str]]:
+        cfg = self.cluster_config()
+        remote = []
+        for role, key in (
+            ("ca", "ca_nodes"),
+            ("server", "compilers"),
+            ("puppetdb", "puppetdb_nodes"),
+            ("code", "code_deploy_targets"),
+        ):
+            hosts = cfg.get(key) or []
+            if isinstance(hosts, str):
+                hosts = [hosts]
+            for host in hosts:
+                remote.append({"role": role, "host": str(host), "status": "not_collected"})
+        plan = {
+            "status": "scaffolded",
+            "note": _ESTATE_NOTE,
+            "remote": remote,
+            "local_roles": sorted(_ESTATE_LOCAL),
+        }
+        payload = (json.dumps(plan, indent=2, sort_keys=True) + "\n").encode("utf-8")
+        return {"estate/plan.json": (payload, "0644", "0:0")}
+
+    def _code_refs(self) -> Dict[str, Any]:
+        from ..config import settings
+
+        codedir = Path(settings.puppet_codedir) / "environments"
+        refs: Dict[str, str] = {}
+        if not codedir.is_dir():
+            return {"environments": refs, "status": "codedir-absent"}
+        for env in sorted(codedir.iterdir()):
+            if not env.is_dir() or env.is_symlink():
+                continue
+            git_dir = env / ".git"
+            if not git_dir.exists():
+                continue
+            try:
+                proc = subprocess.run(
+                    ["git", "-C", str(env), "rev-parse", "HEAD"],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+            except FileNotFoundError:
+                break
+            if proc.returncode == 0:
+                refs[env.name] = proc.stdout.strip()
+        return {"environments": refs, "status": "refs-only"}
+
+    def _gui_paths(self) -> List[Path]:
+        from ..config import settings
+
+        root = self.install_root
+        data = self.data_dir
+        paths: List[Path] = [
+            root / "config" / ".env",
+            data / "cluster_config.json",
+            data / "reports",
+            data / "host_metrics",
+        ]
+        for name in _SYSTEMD_UNITS:
+            etc = Path("/etc/systemd/system") / name
+            shipped = root / "config" / name
+            paths.append(etc if etc.is_file() else shipped)
+        pkg_etc = Path("/etc/puppetlabs/puppetserver/conf.d") / _PKG_CONF
+        pkg_shipped = root / "config" / _PKG_CONF
+        paths.append(pkg_etc if pkg_etc.is_file() else pkg_shipped)
+        bolt = Path("/etc/puppetlabs/bolt")
+        for name in _BOLT_FILES:
+            paths.append(bolt / name)
+        paths.append(bolt / "modules" / "openvox_enc")
+        for attr in ("ssl_cert_path", "ssl_key_path", "puppet_ssl_cert", "puppet_ssl_key"):
+            value = getattr(settings, attr, None)
+            if value:
+                paths.append(Path(str(value)))
+        paths.append(Path("/etc/letsencrypt/live") / socket.gethostname())
+        return paths
+
+    def _excluded(self, path: Path) -> bool:
+        try:
+            resolved_name = path.name
+        except OSError:
+            return True
+        if resolved_name in ("backup.conf", ".credentials"):
+            return True
+        parts = path.parts
+        if "venv" in parts or "node_modules" in parts:
+            return True
+        if "frontend" in parts and "dist" in parts:
+            return True
+        if "logs" in parts and self._under(path, self.install_root):
+            return True
+        if resolved_name.startswith("maintenance.") and path.parent == self.data_dir:
+            return True
+        backups = self.data_dir / "backups"
+        if self._under(path, backups) or path == backups:
+            return True
+        text = path.as_posix()
+        if text == "/opt/openvox-pkgs" or text.startswith("/opt/openvox-pkgs/"):
+            return True
+        return False
+
+    def _under(self, path: Path, parent: Path) -> bool:
+        try:
+            path.resolve().relative_to(parent.resolve())
+            return True
+        except (OSError, ValueError):
+            return False
+
+    def _add_path(
+        self,
+        path: Path,
+        found: Dict[str, Tuple[bytes, str, str]],
+        walk_root: Optional[Path] = None,
+    ) -> None:
+        if self._excluded(path) or not path.exists():
+            return
+        if path.is_symlink():
+            target = path.resolve()
+            anchor = walk_root or path.parent
+            if anchor not in target.parents and target != anchor:
+                logger.info("backup skipped symlink that leaves %s", anchor)
+                return
+            if not target.is_file():
+                return
+            data = target.read_bytes()
+            mode, owner = file_mode_owner(target)
+            self._put_file(path, data, mode, owner, found)
+            return
+        if path.is_dir():
+            for dirpath, dirnames, filenames in os.walk(path, followlinks=False):
+                kept = []
+                for dirname in dirnames:
+                    candidate = Path(dirpath) / dirname
+                    if not self._excluded(candidate):
+                        kept.append(dirname)
+                dirnames[:] = kept
+                for filename in filenames:
+                    self._add_path(Path(dirpath) / filename, found, walk_root=path)
+            return
+        if not path.is_file():
+            return
+        data = path.read_bytes()
+        mode, owner = file_mode_owner(path)
+        self._put_file(path, data, mode, owner, found)
+
+    def _put_file(self, path: Path, data: bytes, mode: str, owner: str, found: Dict[str, Tuple[bytes, str, str]]) -> None:
+        logical = path.as_posix()
+        if not logical.startswith("/"):
+            logical = "/" + logical
+        name = "files" + logical
+        # "files" + "/opt/..." == "files/opt/..."
+        validate_member_name(name)
+        found[name] = (data, mode, owner)
+
+    def _dump_database(self) -> Tuple[str, bytes, str, str]:
+        if uses_postgres(self.database_url):
+            with tempfile.TemporaryDirectory(prefix="openvox-pgdump-") as tmp:
+                dest = Path(tmp) / "openvox_gui.pgdump"
+                dump_postgres(self.database_url, dest)
+                return "db/openvox_gui.pgdump", dest.read_bytes(), "0600", "0:0"
+        path = sqlite_path(self.database_url)
+        if path is None:
+            raise BackupError("database URL is not SQLite or Postgres")
+        with tempfile.TemporaryDirectory(prefix="openvox-sqlite-") as tmp:
+            dest = Path(tmp) / "openvox_gui.sqlite"
+            dump_sqlite(path, dest)
+            mode, owner = file_mode_owner(path)
+            return "db/openvox_gui.sqlite", dest.read_bytes(), mode, owner
+
+    # ── archive io ─────────────────────────────────────────────────────
+
+    def _decrypt_members(self, blob: bytes, passphrase: str) -> Tuple[Dict[str, Any], Dict[str, bytes]]:
+        try:
+            raw = age_decrypt(blob, passphrase)
+        except BackupCryptoError:
+            raise
+        except Exception as exc:
+            raise BackupCryptoError("decryption failed") from exc
+        try:
+            members = unpack_tar_zst(raw)
+        except BackupVerifyError:
+            raise
+        except Exception as exc:
+            raise BackupVerifyError("archive payload is not a valid tar.zst") from exc
+        raw_manifest = members.get("manifest.json")
+        if raw_manifest is None:
+            raise BackupVerifyError("manifest.json is missing")
+        try:
+            manifest = json.loads(raw_manifest.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise BackupVerifyError("manifest.json is invalid") from exc
+        if not isinstance(manifest, dict):
+            raise BackupVerifyError("manifest.json is invalid")
+        return manifest, members
+
+    def _verify_blob(self, blob: bytes, passphrase: str) -> Dict[str, Any]:
+        manifest, members = self._decrypt_members(blob, passphrase)
+        verify_members(manifest, members)
+        return manifest
+
+    def _open_id(self, backup_id: str) -> Dict[str, Any]:
+        path = self.archive_path(backup_id)
+        return self._verify_blob(path.read_bytes(), self.read_passphrase())
+
+    def _read_archive_file(self, path: Path) -> bytes:
+        if path.is_symlink() or not path.is_file():
+            raise BackupError("backup file is missing")
+        return path.read_bytes()
+
+    def _path_for(self, backup_id: str) -> Path:
+        if not backup_id or not _ID_RE.match(backup_id) or ".." in backup_id or "/" in backup_id:
+            raise BackupError("backup not found")
+        path = self.system_dir / f"{backup_id}.ovbk"
+        if path.parent != self.system_dir:
+            raise BackupError("backup not found")
+        return path
+
+    def _sidecar(self, backup_id: str) -> Path:
+        return self.system_dir / f"{backup_id}.manifest.json"
+
+    def _new_id(self, scope: str, when: datetime) -> str:
+        stamp = when.strftime("%Y%m%dT%H%M%SZ")
+        host = hostname_token()
+        base = f"{stamp}-{scope}-{host}"
+        candidate = base
+        suffix = 2
+        while (self.system_dir / f"{candidate}.ovbk").exists():
+            candidate = f"{base}-{suffix}"
+            suffix += 1
+        if not _ID_RE.match(candidate):
+            raise BackupError("could not build a backup id")
+        return candidate
+
+    def _atomic_bytes(self, dest: Path, blob: bytes, mode: int) -> None:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(prefix=".ovbk-", dir=str(dest.parent))
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(blob)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.chmod(tmp_name, mode)
+            os.replace(tmp_name, dest)
+        except Exception:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+            raise
+
+    def _write_json(self, path: Path, payload: Dict[str, Any], mode: int) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        data = (json.dumps(payload, indent=2, sort_keys=True) + "\n").encode("utf-8")
+        fd, tmp_name = tempfile.mkstemp(prefix=".json-", dir=str(path.parent))
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(data)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.chmod(tmp_name, mode)
+            os.replace(tmp_name, path)
+        except Exception:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+            raise
+
+
+_ESTATE_NOTE = (
+    "Tier 2 remote Bolt collection is scaffolded. Local role files are included "
+    "when they exist on this host. Remote nodes are recorded and not contacted; "
+    "collecting them needs a live cluster and a Bolt inventory."
+)
+
+
+def _scope_from_id(backup_id: str) -> str:
+    parts = backup_id.split("-")
+    if len(parts) >= 2 and parts[1] in ("gui", "estate"):
+        return parts[1]
+    return ""
+
+
+def _clean_label(label: str) -> str:
+    return (label or "").replace("\n", " ").replace("\r", " ").strip()[:200]
+
+
+def _public_manifest(manifest: Dict[str, Any]) -> Dict[str, Any]:
+    """Manifest returned to clients. Entries stay; passphrase fields do not exist."""
+    allowed = (
+        "format_version",
+        "gui_version",
+        "alembic_revision",
+        "scope",
+        "mode",
+        "hostname",
+        "created_at",
+        "created_by",
+        "label",
+        "entries",
+        "estate",
+    )
+    return {key: manifest.get(key) for key in allowed if key in manifest}
+
+
+def _chown(path: Path, owner: str) -> None:
+    if not owner or ":" not in owner:
+        return
+    user, _, group = owner.partition(":")
+    try:
+        import grp
+        import pwd
+
+        uid = pwd.getpwnam(user).pw_uid
+        gid = grp.getgrnam(group).gr_gid
+        os.chown(path, uid, gid)
+    except (ImportError, KeyError, OSError, PermissionError):
+        return

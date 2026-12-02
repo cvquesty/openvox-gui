@@ -543,6 +543,15 @@ for unit in openvox-gui-fleet-health.service openvox-gui-fleet-health.timer; do
     fi
 done
 
+for unit in openvox-gui-backup.service openvox-gui-backup.timer; do
+    if [ -f "${REPO_DIR}/config/${unit}" ]; then
+        sed "s|INSTALL_DIR|${INSTALL_DIR}|g" "${REPO_DIR}/config/${unit}" \
+            | sed "s|SERVICE_USER|${SERVICE_USER}|g" \
+            | sed "s|SERVICE_GROUP|${SERVICE_GROUP}|g" \
+            > "/etc/systemd/system/${unit}"
+    fi
+done
+
 systemctl daemon-reload 2>/dev/null || true
 
 # 5e. Drop the puppetserver static-content mount config so that

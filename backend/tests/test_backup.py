@@ -1,0 +1,544 @@
+"""Review-gate tests for encrypted GUI backups.
+
+Postgres is not required. The dump/restore command builder is tested with a
+generated password that must stay out of argv, and a fake ``pg_dump`` /
+``pg_restore`` on ``PATH`` exercises the subprocess seam. SQLite uses the
+real online backup API.
+"""
+from __future__ import annotations
+
+import io
+import json
+import logging
+import os
+import secrets
+import sqlite3
+import stat
+import subprocess
+import sys
+import tarfile
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from fastapi import FastAPI, Request
+from fastapi.testclient import TestClient
+
+from app.config import settings
+from app.routers import backups as backups_router
+from app.services import backup as backup_mod
+from app.services.backup import BackupService
+from app.services.backup_format import (
+    BackupCompatibilityError,
+    BackupCryptoError,
+    BackupError,
+    BackupVerifyError,
+    MemberBytes,
+    age_decrypt,
+    age_encrypt,
+    pack_tar_zst,
+    scrypt_log_n,
+    unpack_tar_zst,
+    zstd_compress,
+)
+
+
+@pytest.fixture(autouse=True)
+def _fast_scrypt(monkeypatch):
+    monkeypatch.setenv("OPENVOX_BACKUP_SCRYPT_LOGN", "10")
+    monkeypatch.setenv("OPENVOX_GUI_BACKUP_RESTART", "0")
+
+
+@pytest.fixture
+def tree(tmp_path, monkeypatch):
+    root = tmp_path / "install"
+    data = root / "data"
+    (root / "config").mkdir(parents=True)
+    (data / "reports").mkdir(parents=True)
+    (data / "backups").mkdir()
+    (root / "logs").mkdir()
+    (root / "venv").mkdir()
+    (root / "frontend" / "dist").mkdir(parents=True)
+    passphrase = secrets.token_urlsafe(18)
+    conf = root / "config" / "backup.conf"
+    conf.write_text("passphrase=" + passphrase + "\n")
+    conf.chmod(0o600)
+    marker = secrets.token_hex(8)
+    env = root / "config" / ".env"
+    env.write_text("OPENVOX_GUI_SECRET_KEY=" + marker + "\n")
+    cred = secrets.token_urlsafe(12)
+    (root / "config" / ".credentials").write_text(cred + "\n")
+    (root / "logs" / "app.log").write_text("log-line\n")
+    (root / "venv" / "pyvenv.cfg").write_text("home\n")
+    (root / "frontend" / "dist" / "index.js").write_text("bundle\n")
+    (data / "maintenance.flag").write_text("flag")
+    (data / "maintenance.json").write_text('{"enabled": false}\n')
+    (data / "backups" / "old-copy").write_text("not-an-archive\n")
+    (data / "reports" / "note.txt").write_text("report-body\n")
+    (root / "config" / "openvox-gui.service").write_text("[Service]\nExecStart=/bin/true\n")
+    cert = root / "puppet.pem"
+    key = root / "puppet.key"
+    cert.write_text("-----BEGIN CERTIFICATE-----\nFAKE\n")
+    key.write_text("not-a-real-key\n")
+    monkeypatch.setattr(settings, "puppet_ssl_cert", str(cert))
+    monkeypatch.setattr(settings, "puppet_ssl_key", str(key))
+    monkeypatch.setattr(settings, "ssl_cert_path", None)
+    monkeypatch.setattr(settings, "ssl_key_path", None)
+    monkeypatch.setattr(settings, "puppet_codedir", str(root / "code"))
+    db = data / "openvox_gui.db"
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE sample (id INTEGER PRIMARY KEY, note TEXT)")
+    con.execute("INSERT INTO sample (note) VALUES (?)", ("row-one",))
+    con.commit()
+    con.close()
+    url = "sqlite+aiosqlite:///" + str(db)
+    svc = BackupService(install_root=root, data_dir=data, database_url=url)
+    return SimpleNamespace(
+        svc=svc, root=root, data=data, db=db, passphrase=passphrase,
+        marker=marker, cred=cred, env=env,
+    )
+
+
+def _rows(db: Path):
+    con = sqlite3.connect(db)
+    try:
+        return con.execute("SELECT note FROM sample").fetchall()
+    finally:
+        con.close()
+
+
+def _repack(blob: bytes, passphrase: str, mutate) -> bytes:
+    members = unpack_tar_zst(age_decrypt(blob, passphrase))
+    manifest = json.loads(members["manifest.json"])
+    mutate(manifest, members)
+    members["manifest.json"] = (json.dumps(manifest, sort_keys=True) + "\n").encode()
+    packed = [MemberBytes(name, data) for name, data in members.items()]
+    return age_encrypt(pack_tar_zst(packed), passphrase, log_n=scrypt_log_n())
+
+
+def test_round_trip_sqlite_and_exclusions(tree, monkeypatch, caplog):
+    calls = []
+    monkeypatch.setattr(backup_mod, "run_alembic_upgrade", lambda: calls.append("upgrade head"))
+    caplog.set_level(logging.DEBUG)
+    created = tree.svc.create(scope="gui", label="nightly", created_by="admin")
+    manifest = tree.svc.show(created["id"])
+    paths = [entry["path"] for entry in manifest["entries"]]
+    assert manifest["format_version"] == 1
+    assert manifest["scope"] == "gui"
+    assert manifest["mode"] == "single"
+    assert manifest["label"] == "nightly"
+    assert manifest["created_by"] == "admin"
+    assert manifest["gui_version"]
+    assert any(path.endswith("config/.env") for path in paths)
+    assert any(path == "db/openvox_gui.sqlite" for path in paths)
+    assert any(path.endswith("reports/note.txt") for path in paths)
+    assert any(path.endswith("puppet.pem") for path in paths)
+    joined = "\n".join(paths)
+    assert "backup.conf" not in joined
+    assert ".credentials" not in joined
+    assert "/venv/" not in joined and not joined.endswith("/venv")
+    assert "frontend/dist" not in joined
+    assert "/logs/" not in joined
+    assert "maintenance" not in joined
+    assert "/backups/" not in joined
+    blob = tree.svc.archive_path(created["id"]).read_bytes()
+    assert tree.passphrase.encode() not in blob
+    plain = age_decrypt(blob, tree.passphrase)
+    assert tree.passphrase.encode() not in plain
+    assert tree.cred.encode() not in plain
+    assert tree.passphrase not in caplog.text
+    for entry in manifest["entries"]:
+        assert entry["sha256"]
+        assert entry["mode"]
+        assert ":" in entry["owner"]
+
+    tree.env.write_text("wiped\n")
+    con = sqlite3.connect(tree.db)
+    con.execute("DELETE FROM sample")
+    con.commit()
+    con.close()
+    preview = tree.svc.restore(backup_id=created["id"], dry_run=True, created_by="admin")
+    assert preview["plan"]["database"] == "sqlite"
+    assert preview["confirm_token"]
+    applied = tree.svc.restore(
+        backup_id=created["id"],
+        confirm_token=preview["confirm_token"],
+        created_by="admin",
+    )
+    assert applied["ok"] is True
+    assert applied["pre_restore_id"]
+    assert tree.marker in tree.env.read_text()
+    assert _rows(tree.db) == [("row-one",)]
+    assert calls == ["upgrade head"]
+    assert not (tree.data / "maintenance.json").exists()
+
+
+def test_wrong_passphrase_touches_nothing(tree):
+    created = tree.svc.create(label="once", created_by="admin")
+    before_env = tree.env.read_bytes()
+    before_rows = _rows(tree.db)
+    before_names = sorted(p.name for p in tree.data.rglob("*"))
+    conf = tree.root / "config" / "backup.conf"
+    conf.write_text("passphrase=" + secrets.token_urlsafe(18) + "\n")
+    conf.chmod(0o600)
+    with pytest.raises(BackupCryptoError):
+        tree.svc.restore(backup_id=created["id"], dry_run=False, confirm_token="nope", created_by="admin")
+    assert tree.env.read_bytes() == before_env
+    assert _rows(tree.db) == before_rows
+    assert sorted(p.name for p in tree.data.rglob("*")) == before_names
+
+
+def test_tampered_archive_fails_checksum(tree):
+    created = tree.svc.create(created_by="admin")
+    path = tree.svc.archive_path(created["id"])
+    blob = path.read_bytes()
+
+    def mutate(_manifest, members):
+        target = next(name for name in members if name.endswith("config/.env"))
+        members[target] = members[target] + b"\n"
+
+    path.write_bytes(_repack(blob, tree.passphrase, mutate))
+    with pytest.raises(BackupVerifyError, match="checksum"):
+        tree.svc.verify(created["id"])
+
+
+def test_newer_schema_and_other_mode_rejected(tree):
+    created = tree.svc.create(created_by="admin")
+    path = tree.svc.archive_path(created["id"])
+    original = path.read_bytes()
+
+    def newer(manifest, _members):
+        manifest["format_version"] = 99
+
+    path.write_bytes(_repack(original, tree.passphrase, newer))
+    with pytest.raises(BackupCompatibilityError, match="newer"):
+        tree.svc.verify(created["id"])
+
+    def other_mode(manifest, _members):
+        manifest["mode"] = "clustered"
+
+    path.write_bytes(_repack(original, tree.passphrase, other_mode))
+    with pytest.raises(BackupCompatibilityError, match="mode"):
+        tree.svc.restore(backup_id=created["id"], dry_run=True, created_by="admin")
+    assert tree.marker in tree.env.read_text()
+
+
+def test_unsafe_paths_and_symlinks_rejected(tree, tmp_path):
+    passphrase = tree.passphrase
+
+    def seal_tar(items) -> bytes:
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:") as tar:
+            for info, payload in items:
+                tar.addfile(info, io.BytesIO(payload) if payload is not None else None)
+        return age_encrypt(zstd_compress(buf.getvalue()), passphrase, log_n=scrypt_log_n())
+
+    cases = []
+    traversal = tarfile.TarInfo(name="files/../../tmp/pwned")
+    traversal.size = 4
+    traversal.type = tarfile.REGTYPE
+    cases.append((traversal, b"pwn\n"))
+
+    absolute = tarfile.TarInfo(name="/tmp/absolute-ovbk")
+    absolute.size = 4
+    absolute.type = tarfile.REGTYPE
+    cases.append((absolute, b"abs\n"))
+
+    link = tarfile.TarInfo(name="files/opt/link")
+    link.type = tarfile.SYMTYPE
+    link.linkname = "/tmp/elsewhere"
+    cases.append((link, None))
+
+    for info, payload in cases:
+        blob = seal_tar([(info, payload)])
+        target = tmp_path / (secrets.token_hex(4) + ".ovbk")
+        target.write_bytes(blob)
+        before = tree.env.read_bytes()
+        with pytest.raises(BackupVerifyError):
+            tree.svc.restore(file_path=target, dry_run=True, created_by="admin")
+        assert tree.env.read_bytes() == before
+
+
+def test_destination_symlink_is_not_followed(tree, tmp_path):
+    created = tree.svc.create(created_by="admin")
+    outside = tmp_path / "outside.txt"
+    outside.write_text("untouched\n")
+    tree.env.unlink()
+    tree.env.symlink_to(outside)
+    preview = tree.svc.restore(backup_id=created["id"], dry_run=True, created_by="admin")
+    with pytest.raises(BackupVerifyError, match="symlink"):
+        tree.svc.restore(backup_id=created["id"], confirm_token=preview["confirm_token"], created_by="admin")
+    assert outside.read_text() == "untouched\n"
+    assert tree.env.is_symlink()
+
+
+def test_retention_keeps_last_five(tree):
+    tree.svc.set_policy(100, "nightly")
+    base = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    ids = []
+    for offset in range(7):
+        created = tree.svc.create(
+            created_by="admin",
+            created_at=base + timedelta(days=offset),
+            apply_retention=False,
+        )
+        ids.append(created["id"])
+    result = tree.svc.prune(keep=5)
+    remaining = [row["id"] for row in tree.svc.list_backups()]
+    assert result["remaining"] == 5
+    assert remaining == ids[-5:]
+    assert len(list(tree.svc.system_dir.glob("*.ovbk"))) == 5
+
+
+def test_passphrase_file_must_be_mode_0600(tree):
+    conf = tree.root / "config" / "backup.conf"
+    conf.chmod(0o644)
+    with pytest.raises(BackupError, match="0600"):
+        tree.svc.create(created_by="admin")
+
+
+def test_estate_scope_is_scaffolded(tree):
+    created = tree.svc.create(scope="estate", created_by="admin")
+    manifest = tree.svc.show(created["id"])
+    assert manifest["scope"] == "estate"
+    assert manifest["estate"]["status"] == "scaffolded"
+    paths = [entry["path"] for entry in manifest["entries"]]
+    assert "estate/plan.json" in paths
+    assert "estate/code-refs.json" in paths
+
+
+def test_alembic_upgrade_command(monkeypatch):
+    seen = {}
+
+    def fake_run(cmd, **_kwargs):
+        seen["cmd"] = cmd
+
+        class Result:
+            returncode = 0
+            stderr = ""
+
+        return Result()
+
+    monkeypatch.setattr(backup_mod.subprocess, "run", fake_run)
+    backup_mod.run_alembic_upgrade()
+    assert seen["cmd"][-2:] == ["upgrade", "head"]
+
+
+def test_postgres_password_stays_out_of_argv_and_round_trip(tree, tmp_path, monkeypatch, caplog):
+    password = secrets.token_urlsafe(12)
+    url = "postgresql+asyncpg://appuser:" + password + "@db.example.com:5432/openvox_gui"
+    cmd, env = backup_mod.postgres_dump_command(url)
+    assert "-Fc" in cmd
+    assert password not in " ".join(cmd)
+    assert env["PGPASSWORD"] == password
+    restore_cmd, restore_env = backup_mod.postgres_restore_command(url, tmp_path / "dump")
+    assert password not in " ".join(restore_cmd)
+    assert restore_env["PGPASSWORD"] == password
+
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    side = tmp_path / "pwlen"
+    dump_script = bindir / "pg_dump"
+    dump_script.write_text(
+        "#!/bin/sh\nprintf '%s' \"${#PGPASSWORD}\" > " + repr(str(side)) + "\nprintf 'PGDMP'\n"
+    )
+    restored = tmp_path / "restored"
+    restore_script = bindir / "pg_restore"
+    restore_script.write_text(
+        "#!/bin/sh\nlast=\nfor a in \"$@\"; do last=\"$a\"; done\ncp \"$last\" " + repr(str(restored)) + "\n"
+    )
+    dump_script.chmod(0o755)
+    restore_script.chmod(0o755)
+    monkeypatch.setenv("PATH", str(bindir) + os.pathsep + os.environ.get("PATH", ""))
+    caplog.set_level(logging.DEBUG)
+    pg = BackupService(install_root=tree.root, data_dir=tree.data, database_url=url.replace("+asyncpg", ""))
+    monkeypatch.setattr(pg, "_postgres_advisory_lock", lambda: SimpleNamespace(close=lambda: None))
+    monkeypatch.setattr(backup_mod, "run_alembic_upgrade", lambda: None)
+    created = pg.create(created_by="admin", apply_retention=False)
+    assert side.read_text() == str(len(password))
+    assert password not in caplog.text
+    manifest = pg.show(created["id"])
+    assert manifest["mode"] == "clustered"
+    assert any(entry["path"] == "db/openvox_gui.pgdump" for entry in manifest["entries"])
+    preview = pg.restore(backup_id=created["id"], dry_run=True, created_by="admin")
+    pg.restore(backup_id=created["id"], confirm_token=preview["confirm_token"], created_by="admin")
+    assert restored.read_bytes().startswith(b"PGDMP")
+    assert password not in caplog.text
+
+
+def test_cluster_lock_blocks_a_second_restore(tree):
+    tree.svc._ensure_dir()
+    lock_path = tree.svc.system_dir / "restore.lock"
+    proc = subprocess.Popen(
+        [sys.executable, "-c", "import fcntl,time; f=open(r'%s','a+'); fcntl.flock(f, fcntl.LOCK_EX); time.sleep(30)" % lock_path]
+    )
+    try:
+        deadline = time.time() + 5
+        while time.time() < deadline:
+            try:
+                held = lock_path.exists() and lock_path.stat().st_size >= 0
+            except OSError:
+                held = False
+            if held:
+                # Give the child a moment to take the lock.
+                time.sleep(0.2)
+                break
+            time.sleep(0.05)
+        with pytest.raises(BackupError, match="lock"):
+            with tree.svc._restore_lock():
+                pass
+    finally:
+        proc.kill()
+        proc.wait(timeout=5)
+
+
+def test_advisory_lock_reports_the_other_console(tree, monkeypatch, caplog):
+    password = secrets.token_urlsafe(10)
+    tree.svc.database_url = "postgresql://appuser:" + password + "@db.example.com/openvox_gui"
+    seen = {}
+
+    class Cursor:
+        def execute(self, sql, args):
+            seen["sql"] = sql
+            seen["args"] = args
+
+        def fetchone(self):
+            return (False,)
+
+    class Conn:
+        def cursor(self):
+            return Cursor()
+
+        def close(self):
+            seen["closed"] = True
+
+    class FakePsycopg:
+        @staticmethod
+        def connect(**kwargs):
+            seen["keys"] = sorted(kwargs)
+            return Conn()
+
+    monkeypatch.setitem(sys.modules, "psycopg2", FakePsycopg())
+    caplog.set_level(logging.DEBUG)
+    with pytest.raises(BackupError, match="another console"):
+        tree.svc._postgres_advisory_lock()
+    assert "pg_try_advisory_lock" in seen["sql"]
+    assert password not in seen["sql"]
+    assert password not in caplog.text
+    assert seen["closed"] is True
+
+
+def _api_app(role):
+    app = FastAPI()
+
+    @app.middleware("http")
+    async def fake_auth(request: Request, call_next):
+        request.state.user = {"user_id": "tester", "role": role["role"], "token_type": "service"}
+        return await call_next(request)
+
+    app.include_router(backups_router.router)
+    return app
+
+
+@pytest.fixture
+def api(tree, monkeypatch):
+    monkeypatch.setattr(backups_router, "build_service", lambda: tree.svc)
+    monkeypatch.setattr(backup_mod, "run_alembic_upgrade", lambda: None)
+    role = {"role": "admin"}
+    with TestClient(_api_app(role)) as client:
+        client.role = role
+        client.tree = tree
+        yield client
+
+
+def test_api_rbac_reauth_and_restore(api):
+    denied = api
+    denied.role["role"] = "viewer"
+    assert denied.get("/api/v1/backups").status_code == 403
+    denied.role["role"] = "admin"
+    created = api.post("/api/v1/backups", json={"scope": "gui", "label": "from-api"})
+    assert created.status_code == 200, created.text
+    backup_id = created.json()["id"]
+    assert api.get(f"/api/v1/backups/{backup_id}/download").status_code == 401
+    password = secrets.token_urlsafe(8)
+    downloaded = api.get(
+        f"/api/v1/backups/{backup_id}/download",
+        headers={"X-OpenVox-Reauth": password},
+    )
+    assert downloaded.status_code == 200
+    assert downloaded.content[:20] == b"age-encryption.org/v1"[:20] or downloaded.content.startswith(b"age-encryption.org/v1")
+    listed = api.get("/api/v1/backups")
+    assert listed.status_code == 200
+    assert any(row["id"] == backup_id for row in listed.json()["backups"])
+    missing = api.post(f"/api/v1/backups/{backup_id}/restore", json={"dry_run": False}, headers={"X-OpenVox-Reauth": password})
+    assert missing.status_code == 400
+    preview = api.post(
+        f"/api/v1/backups/{backup_id}/restore",
+        json={"dry_run": True},
+        headers={"X-OpenVox-Reauth": password},
+    )
+    assert preview.status_code == 200, preview.text
+    token = preview.json()["confirm_token"]
+    applied = api.post(
+        f"/api/v1/backups/{backup_id}/restore",
+        json={"dry_run": False, "confirm_token": token},
+        headers={"X-OpenVox-Reauth": password},
+    )
+    assert applied.status_code == 200, applied.text
+    assert applied.json()["pre_restore_id"]
+    verified = api.post(f"/api/v1/backups/{backup_id}/verify")
+    assert verified.status_code == 200
+    policy = api.put("/api/v1/backups/policy", json={"retention": 5, "schedule": "nightly"})
+    assert policy.status_code == 200
+    assert policy.json()["retention"] == 5
+    removed = api.delete(f"/api/v1/backups/{backup_id}")
+    assert removed.status_code == 200
+
+
+def test_archive_mode_is_owner_only(tree):
+    created = tree.svc.create(created_by="admin")
+    mode = stat.S_IMODE(tree.svc.archive_path(created["id"]).stat().st_mode)
+    assert mode == 0o600
+
+
+def test_age_cli_can_decrypt_when_present(tree):
+    age = __import__("shutil").which("age")
+    if not age:
+        pytest.skip("age binary is not installed")
+    created = tree.svc.create(created_by="admin", apply_retention=False)
+    blob_path = tree.svc.archive_path(created["id"])
+    # age reads the passphrase from the tty. Drive it with a pty.
+    import select
+
+    master, slave = os.openpty()
+    try:
+        proc = subprocess.Popen(
+            [age, "-d", "-o", str(tree.data / "plain.tar.zst"), str(blob_path)],
+            stdin=slave,
+            stdout=slave,
+            stderr=slave,
+            close_fds=True,
+        )
+        os.close(slave)
+        slave = -1
+
+        def pump(timeout):
+            ready, _, _ = select.select([master], [], [], timeout)
+            if not ready:
+                return b""
+            try:
+                return os.read(master, 4096)
+            except OSError:
+                return b""
+
+        pump(1)
+        os.write(master, (tree.passphrase + "\n").encode())
+        rc = proc.wait(timeout=20)
+        assert rc == 0
+        assert (tree.data / "plain.tar.zst").stat().st_size > 0
+    finally:
+        if slave >= 0:
+            os.close(slave)
+        os.close(master)

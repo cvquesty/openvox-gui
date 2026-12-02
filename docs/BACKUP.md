@@ -1,7 +1,16 @@
-# OpenVox GUI Backup & Restore (design, 3.15.0-a.1 train)
+# OpenVox GUI Backup & Restore
 
-Status: design, approved by Jerald 2026-11-04. Branch: `feature/backup_system`.
-Merges to `main` once, when the feature is complete and the merge is clean.
+Status: implemented on `main` (3.15.0-beta.2 and later). The design was approved
+by Jerald on 2026-11-04 for a `3.15.0-a.1` train; that version was not used,
+because it would lower the version below 3.15.0-beta.2.
+
+Tier 1 (GUI archive, API, `ovox backup` / `ovox restore`, Settings → Backup,
+nightly timer) is implemented. Tier 2 collects local role files and records
+remote nodes. Remote Bolt execution stays scaffolded until a live cluster and
+inventory are available; the manifest field `estate.status` is `scaffolded`.
+
+Encryption is the age v1 scrypt (passphrase) recipient, so `age -d` opens an
+`.ovbk` archive. The `age` binary is not required on the host.
 
 ## Goals
 
