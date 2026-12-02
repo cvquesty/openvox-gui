@@ -14,6 +14,7 @@ via ``bolt command run`` against the first configured CA FQDN.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 import shutil
@@ -24,8 +25,25 @@ from typing import Any, Dict, List, Optional
 import httpx
 
 from ..config import settings
+from .ha_status_parse import (
+    UNKNOWN,
+    pacemaker_legacy_fields,
+    parse_corosync,
+    parse_drbd_status,
+    parse_pacemaker_status,
+    worst_level,
+)
 
 logger = logging.getLogger(__name__)
+
+_RAW_LIMIT = 8000
+_MARKER_RE = re.compile(r"^---([A-Z][A-Z0-9_-]*)---$")
+_BOLT_HA_SCRIPT = (
+    "pcs status 2>&1; "
+    "echo '---COROSYNC-CFG---'; corosync-cfgtool -s 2>&1; "
+    "echo '---COROSYNC-QUORUM---'; corosync-quorumtool -s 2>&1; "
+    "echo '---DRBD---'; drbdadm status 2>&1 || true"
+)
 
 
 def _ssl_context() -> ssl.SSLContext:
@@ -234,85 +252,84 @@ async def probe_puppetdb(client: httpx.AsyncClient, fqdn: str) -> Dict[str, Any]
     }
 
 
-def _parse_pcs_status(text: str) -> Dict[str, Any]:
-    """Best-effort parse of ``pcs status`` / ``crm_mon -1`` style text."""
-    out: Dict[str, Any] = {
-        "raw": text[:8000],
-        "online": [],
-        "offline": [],
-        "resources": [],
-        "primary_node": None,
-        "vip_node": None,
-        "drbd_promoted": None,
-        "cluster_name": None,
-        "healthy": False,
-        "summary": "",
-    }
-    if not text.strip():
-        out["summary"] = "empty pcs output"
-        return out
-
-    # Cluster name
-    m = re.search(r"Cluster name:\s*(\S+)", text, re.I)
-    if m:
-        out["cluster_name"] = m.group(1)
-
-    # Online: [ node1 node2 ]
-    m = re.search(r"Online:\s*\[([^\]]*)\]", text, re.I)
-    if m:
-        out["online"] = [x for x in m.group(1).split() if x]
-    m = re.search(r"OFFLINE:\s*\[([^\]]*)\]", text, re.I)
-    if m:
-        out["offline"] = [x for x in m.group(1).split() if x]
-
-    # Promoted / Master (DRBD clone)
-    for pat in (
-        r"Started:\s*\[?\s*([^\s\]]+).*Promoted",
-        r"Promoted:\s*\[?\s*([^\s\]]+)",
-        r"Masters:\s*\[?\s*([^\s\]]+)",
-        r"\*\s+\w+.*?Promoted\s+([^\s(]+)",
-        r"(\S+)\s+Promoted",
-    ):
-        m = re.search(pat, text, re.I)
-        if m:
-            out["drbd_promoted"] = m.group(1).strip("[]")
-            out["primary_node"] = out["drbd_promoted"]
-            break
-
-    # Resources: "* resource_name\t(ocf::...): Started hostname"
-    for line in text.splitlines():
-        line = line.strip()
-        if not line.startswith("*") and "Started" not in line and "Promoted" not in line:
-            continue
-        # * openvox_ca_vip	(ocf::heartbeat:IPaddr2):	 Started ovca1.pdxc...
-        rm = re.search(
-            r"\*\s+(\S+).*?(?:Started|Promoted|Slave|Master|Unpromoted)\s+(\S+)",
-            line,
-            re.I,
-        )
-        if rm:
-            res_name, node = rm.group(1), rm.group(2)
-            state = "unknown"
-            for s in ("Promoted", "Started", "Unpromoted", "Stopped", "FAILED"):
-                if s.lower() in line.lower():
-                    state = s
-                    break
-            out["resources"].append({"name": res_name, "state": state, "node": node})
-            if "vip" in res_name.lower() or "ipaddr" in line.lower():
-                out["vip_node"] = node
-            if state == "Promoted":
-                out["primary_node"] = node
-                out["drbd_promoted"] = node
-
-    # Healthy if we have online nodes and no obvious FAILED
-    failed = "FAILED" in text or "failed" in text.lower() and "0 failed" not in text.lower()
-    out["healthy"] = bool(out["online"]) and not failed
-    if out["primary_node"]:
-        out["summary"] = f"primary={out['primary_node']} online={','.join(out['online'])}"
-    else:
-        out["summary"] = f"online={','.join(out['online']) or 'unknown'}"
-
+def _parse_pcs_status(text: str, command: str = "pcs status") -> Dict[str, Any]:
+    """Structured ``pcs status`` plus the legacy keys older consumers read."""
+    out = parse_pacemaker_status(text)
+    out.update(pacemaker_legacy_fields(out))
+    out["raw"] = (text or "")[:_RAW_LIMIT]
+    out["command"] = command
     return out
+
+
+def _parse_corosync(cfgtool: str, quorum: str, command_suffix: str = "") -> Dict[str, Any]:
+    out = parse_corosync(cfgtool, quorum)
+    out["raw"] = (
+        f"$ corosync-cfgtool -s{command_suffix}\n{(cfgtool or '').rstrip()}\n\n"
+        f"$ corosync-quorumtool -s{command_suffix}\n{(quorum or '').rstrip()}\n"
+    )[:_RAW_LIMIT]
+    out["command"] = "corosync-cfgtool -s; corosync-quorumtool -s"
+    return out
+
+
+def _parse_drbd(text: str, command: str = "drbdadm status") -> Dict[str, Any]:
+    out = parse_drbd_status(text)
+    out["raw"] = (text or "")[:_RAW_LIMIT]
+    out["command"] = command
+    return out
+
+
+def _split_marked_sections(text: str) -> Dict[str, str]:
+    """Split Bolt output on ``---NAME---`` marker lines; text before any marker is ``PCS``."""
+    sections: Dict[str, List[str]] = {"PCS": []}
+    current = "PCS"
+    for line in (text or "").splitlines():
+        m = _MARKER_RE.match(line.strip())
+        if m:
+            current = m.group(1)
+            sections.setdefault(current, [])
+            continue
+        sections.setdefault(current, []).append(line)
+    return {k: "\n".join(v) for k, v in sections.items()}
+
+
+def _cmd_text(run: Optional[Dict[str, Any]], tool: str) -> str:
+    if run is None:
+        return f"{tool}: command not found on this host"
+    return run["stdout"] or run["stderr"] or ""
+
+
+def _bolt_stdout(out: str) -> str:
+    """Unwrap ``bolt command run --format json`` to the target's stdout."""
+    if not out.strip().startswith("{"):
+        return out
+    try:
+        data = json.loads(out[out.find("{"):])
+        items = data.get("items") or []
+        if items and isinstance(items[0], dict):
+            val = items[0].get("value") or {}
+            return str(val.get("stdout") or val.get("merged_output") or out)
+    except Exception:
+        pass
+    return out
+
+
+def _apply_bolt_ha_output(result: Dict[str, Any], out: str, target: str) -> None:
+    sections = _split_marked_sections(out)
+    via = f" (via Bolt on {target})"
+    result["pcs"] = _parse_pcs_status(sections.get("PCS", ""), f"pcs status{via}")
+    if "COROSYNC-CFG" in sections or "COROSYNC-QUORUM" in sections:
+        result["corosync"] = _parse_corosync(
+            sections.get("COROSYNC-CFG", ""), sections.get("COROSYNC-QUORUM", ""), via
+        )
+    drbd_text = sections.get("DRBD", "")
+    result["drbd"] = _parse_drbd(drbd_text, f"drbdadm status{via}") if drbd_text.strip() else None
+    _ha_overall(result)
+
+
+def _ha_overall(result: Dict[str, Any]) -> None:
+    parts = [result.get(k) for k in ("pcs", "corosync", "drbd")]
+    parsed = [p for p in parts if isinstance(p, dict) and p.get("parsed")]
+    result["level"] = worst_level(p.get("level") for p in parsed) if parsed else UNKNOWN
 
 
 async def _run_cmd(cmd: List[str], timeout: float = 20.0) -> Dict[str, Any]:
@@ -348,7 +365,9 @@ async def probe_ha_cluster(cfg: Dict[str, Any]) -> Dict[str, Any]:
     result: Dict[str, Any] = {
         "available": False,
         "method": None,
+        "level": UNKNOWN,
         "pcs": None,
+        "corosync": None,
         "drbd": None,
         "error": None,
     }
@@ -357,27 +376,29 @@ async def probe_ha_cluster(cfg: Dict[str, Any]) -> Dict[str, Any]:
     if pcs_bin:
         pcs_run = await _run_cmd([pcs_bin, "status"], timeout=25.0)
         result["method"] = "local_pcs"
-        result["available"] = pcs_run["returncode"] == 0
-        if pcs_run["returncode"] == 0:
-            result["pcs"] = _parse_pcs_status(pcs_run["stdout"])
-        else:
+        pcs_text = pcs_run["stdout"] or pcs_run["stderr"]
+        result["pcs"] = _parse_pcs_status(pcs_text)
+        result["available"] = pcs_run["returncode"] == 0 or bool(result["pcs"]["parsed"])
+        if pcs_run["returncode"] != 0:
             result["error"] = (pcs_run["stderr"] or pcs_run["stdout"] or "pcs status failed")[
                 :500
             ]
-            result["pcs"] = _parse_pcs_status(pcs_run["stdout"] or pcs_run["stderr"])
+
+        cfgtool = shutil.which("corosync-cfgtool")
+        quorumtool = shutil.which("corosync-quorumtool")
+        cfg_run = await _run_cmd([cfgtool, "-s"], timeout=10.0) if cfgtool else None
+        q_run = await _run_cmd([quorumtool, "-s"], timeout=10.0) if quorumtool else None
+        result["corosync"] = _parse_corosync(
+            _cmd_text(cfg_run, "corosync-cfgtool"),
+            _cmd_text(q_run, "corosync-quorumtool"),
+        )
 
         drbd = shutil.which("drbdadm")
         if drbd:
             drbd_run = await _run_cmd([drbd, "status"], timeout=15.0)
-            result["drbd"] = {
-                "returncode": drbd_run["returncode"],
-                "raw": (drbd_run["stdout"] or drbd_run["stderr"])[:4000],
-            }
-            # crude primary detect
-            m = re.search(r"role:(Primary|Secondary)", drbd_run["stdout"] or "", re.I)
-            if m and result.get("pcs") and not result["pcs"].get("primary_node"):
-                # can't map host from drbd alone easily
-                result["drbd"]["local_role"] = m.group(1)
+            result["drbd"] = _parse_drbd(drbd_run["stdout"] or drbd_run["stderr"])
+            result["drbd"]["returncode"] = drbd_run["returncode"]
+        _ha_overall(result)
         return result
 
     # Remote via Bolt to first CA *member* (not VIP). Inventory is generated
@@ -402,7 +423,7 @@ async def probe_ha_cluster(cfg: Dict[str, Any]) -> Dict[str, Any]:
                     [
                         "command",
                         "run",
-                        "pcs status 2>&1; echo '---DRBD---'; drbdadm status 2>&1 || true",
+                        _BOLT_HA_SCRIPT,
                         "--targets",
                         target,
                         "--run-as",
@@ -413,33 +434,16 @@ async def probe_ha_cluster(cfg: Dict[str, Any]) -> Dict[str, Any]:
                     timeout=45,
                 )
                 result["method"] = f"bolt:{target}"
-                # Prefer human stdout from bolt item if json wrapper
-                out = bolt_run.get("stdout") or bolt_run.get("stderr") or ""
-                if out.strip().startswith("{"):
-                    try:
-                        import json as _json
-
-                        data = _json.loads(out[out.find("{") :])
-                        items = data.get("items") or []
-                        if items and isinstance(items[0], dict):
-                            val = items[0].get("value") or {}
-                            out = str(val.get("stdout") or val.get("merged_output") or out)
-                    except Exception:
-                        pass
+                out = _bolt_stdout(bolt_run.get("stdout") or bolt_run.get("stderr") or "")
+                _apply_bolt_ha_output(result, out, target)
                 result["available"] = bolt_run.get("returncode") == 0 and bool(
-                    (out or "").strip()
-                )
-                if "---DRBD---" in out:
-                    pcs_part, drbd_part = out.split("---DRBD---", 1)
-                else:
-                    pcs_part, drbd_part = out, ""
-                result["pcs"] = _parse_pcs_status(pcs_part)
-                result["drbd"] = (
-                    {"raw": drbd_part[:4000]} if drbd_part.strip() else None
+                    (result.get("pcs") or {}).get("parsed")
                 )
                 if not result["available"]:
                     result["error"] = (
-                        bolt_run.get("stderr") or "bolt pcs status failed"
+                        bolt_run.get("stderr")
+                        or (result.get("pcs") or {}).get("error")
+                        or "bolt pcs status failed"
                     )[:500]
                 return result
         except Exception as e:
@@ -661,5 +665,6 @@ async def probe_cluster_full(cfg: Dict[str, Any]) -> Dict[str, Any]:
             "ha_primary": (ha.get("pcs") or {}).get("primary_node"),
             "ha_vip_node": (ha.get("pcs") or {}).get("vip_node"),
             "ha_available": ha.get("available"),
+            "ha_level": ha.get("level"),
         },
     }

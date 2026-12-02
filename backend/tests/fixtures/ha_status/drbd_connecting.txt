@@ -1,0 +1,3 @@
+ca_data role:Secondary
+  disk:Outdated
+  ovca1.example.com connection:Connecting
