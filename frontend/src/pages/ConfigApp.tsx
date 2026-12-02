@@ -314,7 +314,7 @@ function ClusterHealthPanel({
               <Badge color="cyan" variant="light">VIP on: {summary.ha_vip_node}</Badge>
             )}
             {summary.ha_level && (
-              <HaStateBadge level={toHaLevel(summary.ha_level)} label={`HA: ${haLevelLabel(toHaLevel(summary.ha_level))}`} size="md" />
+              <HaStateBadge level={toHaLevel(summary.ha_level)} label={`HA: ${haLevelLabel(toHaLevel(summary.ha_level))}`} size="lg" />
             )}
           </Group>
         )}

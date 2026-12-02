@@ -155,6 +155,15 @@ body {
   font-weight: 600;
 }
 
+/* HA status tables (Settings → Services): header labels at reading size */
+.ov-ha-table .mantine-Table-th {
+  font-size: var(--mantine-font-size-sm);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--mantine-color-text);
+  font-weight: 700;
+}
+
 /* Scrollbars stay thin and out of the way */
 * {
   scrollbar-width: thin;

@@ -39,7 +39,7 @@ function LevelIcon({ level, size = 18 }: { level: HaLevel; size?: number }) {
 }
 
 /** Color + icon + words, so state never depends on color alone. */
-export function HaStateBadge({ level, label, size = 'lg' }: { level: HaLevel; label?: string; size?: 'md' | 'lg' | 'xl' }) {
+export function HaStateBadge({ level, label, size = 'xl' }: { level: HaLevel; label?: string; size?: 'lg' | 'xl' }) {
   const loud = level === 'critical' || level === 'degraded';
   return (
     <StatusBadge
@@ -47,7 +47,8 @@ export function HaStateBadge({ level, label, size = 'lg' }: { level: HaLevel; la
       label={label ?? haLevelLabel(level)}
       size={size}
       variant={loud ? 'filled' : 'light'}
-      leftSection={<LevelIcon level={level} size={size === 'xl' ? 20 : 16} />}
+      color={level === 'critical' ? 'red.9' : undefined}
+      leftSection={<LevelIcon level={level} size={size === 'xl' ? 18 : 15} />}
     />
   );
 }
@@ -58,7 +59,7 @@ function RawOutputBlock({ text, command, defaultOpen = false }: { text: string; 
     return <Text size="md">The command returned no output.</Text>;
   }
   return (
-    <Box>
+    <Box data-testid="ha-raw-block">
       <Group gap="sm" wrap="wrap">
         <Button
           variant="subtle"
@@ -112,7 +113,8 @@ function RawOutputBlock({ text, command, defaultOpen = false }: { text: string; 
 function UnparsedNotice({ tool, error }: { tool: string; error: string | null }) {
   return (
     <Alert color="yellow" variant="light" icon={<IconHelpCircle size={22} />} title={`${tool} output could not be read as structured status`}>
-      <Text size="md">{error || 'The output format was not recognised.'} The original output is shown below.</Text>
+      <Text size="md" style={{ whiteSpace: 'pre-line' }}>{error || 'The output format was not recognised.'}</Text>
+      <Text size="md" mt={4}>The original output is shown below.</Text>
     </Alert>
   );
 }
@@ -126,7 +128,11 @@ function ProblemList({ problems }: { problems: HaProblem[] }) {
       color={statusMantine(worst)}
       variant="light"
       icon={<LevelIcon level={worst} size={22} />}
-      title={`${problems.length} ${problems.length === 1 ? 'issue needs' : 'issues need'} attention`}
+      title={(
+        <Text fz="lg" fw={700} component="span">
+          {problems.length} {problems.length === 1 ? 'issue needs' : 'issues need'} attention
+        </Text>
+      )}
     >
       <Stack gap={6}>
         {sorted.map((p, i) => (
@@ -154,7 +160,7 @@ function SummaryItem({ label, children }: { label: string; children: ReactNode }
 function HaTable({ head, children, label }: { head: string[]; children: ReactNode; label: string }) {
   return (
     <Table.ScrollContainer minWidth={560}>
-      <Table withTableBorder striped highlightOnHover fz="md" verticalSpacing="sm" horizontalSpacing="md" aria-label={label}>
+      <Table className="ov-ha-table" withTableBorder striped highlightOnHover fz="md" verticalSpacing="sm" horizontalSpacing="md" aria-label={label}>
         <Table.Thead>
           <Table.Tr>{head.map((h) => <Table.Th key={h}>{h}</Table.Th>)}</Table.Tr>
         </Table.Thead>
@@ -167,7 +173,7 @@ function HaTable({ head, children, label }: { head: string[]; children: ReactNod
 function SectionHeading({ title, level }: { title: string; level: HaLevel }) {
   return (
     <Group justify="space-between" wrap="wrap" gap="sm">
-      <Title order={4}>{title}</Title>
+      <Title order={4} fz="xl">{title}</Title>
       <HaStateBadge level={level} />
     </Group>
   );
@@ -199,13 +205,13 @@ function PacemakerSection({ p }: { p: PacemakerStatus }) {
       <SimpleGrid cols={{ base: 1, xs: 2, md: 4 }} spacing="lg" verticalSpacing="md">
         <SummaryItem label="Quorum">
           {p.quorum === null
-            ? <HaStateBadge level="unknown" label="Not reported" size="md" />
-            : <HaStateBadge level={p.quorum ? 'healthy' : 'critical'} label={p.quorum ? 'Has quorum' : 'NO quorum'} size="md" />}
+            ? <HaStateBadge level="unknown" label="Not reported" />
+            : <HaStateBadge level={p.quorum ? 'healthy' : 'critical'} label={p.quorum ? 'Has quorum' : 'NO quorum'} />}
         </SummaryItem>
         <SummaryItem label="Designated controller (DC)">
           {p.dc
             ? <Text fz="lg" fw={600} style={mono}>{p.dc}</Text>
-            : <HaStateBadge level="critical" label="None elected" size="md" />}
+            : <HaStateBadge level="critical" label="None elected" />}
           {p.dc_version && <Text size="md">Pacemaker {p.dc_version.split('-')[0]}</Text>}
         </SummaryItem>
         <SummaryItem label="Nodes online">
@@ -248,7 +254,7 @@ function PacemakerSection({ p }: { p: PacemakerStatus }) {
             {p.nodes.map((n) => (
               <Table.Tr key={n.name}>
                 <Table.Td style={mono}>{n.name}</Table.Td>
-                <Table.Td><HaStateBadge level={n.level} label={n.state.toUpperCase()} size="md" /></Table.Td>
+                <Table.Td><HaStateBadge level={n.level} label={n.state.toUpperCase()} /></Table.Td>
               </Table.Tr>
             ))}
           </HaTable>
@@ -277,7 +283,7 @@ function PacemakerSection({ p }: { p: PacemakerStatus }) {
                   {r.clone && <Text size="md">{r.promotable ? 'Promotable clone' : 'Clone'}</Text>}
                   {!r.group && !r.clone && <Text size="md">—</Text>}
                 </Table.Td>
-                <Table.Td><HaStateBadge level={r.level} label={stateLabel} size="md" /></Table.Td>
+                <Table.Td><HaStateBadge level={r.level} label={stateLabel} /></Table.Td>
                 <Table.Td style={mono}>{r.node ?? '—'}</Table.Td>
               </Table.Tr>
             );
@@ -297,7 +303,7 @@ function PacemakerSection({ p }: { p: PacemakerStatus }) {
                     <Table.Td>{f.operation ?? '—'}</Table.Td>
                     <Table.Td style={mono}>{f.node ?? '—'}</Table.Td>
                     <Table.Td>
-                      <HaStateBadge level="critical" label={f.reason ?? 'failed'} size="md" />
+                      <HaStateBadge level="critical" label={f.reason ?? 'failed'} />
                       {f.exit_reason && <Text size="md" mt={4}>{f.exit_reason}</Text>}
                     </Table.Td>
                     <Table.Td>{f.when ?? '—'}</Table.Td>
@@ -316,7 +322,7 @@ function PacemakerSection({ p }: { p: PacemakerStatus }) {
           <SubHeading>Daemons on this node</SubHeading>
           <Group gap="sm">
             {p.daemons.map((d) => (
-              <HaStateBadge key={d.name} level={d.level} label={`${d.name}: ${d.state}`} size="md" />
+              <HaStateBadge key={d.name} level={d.level} label={`${d.name}: ${d.state}`} />
             ))}
           </Group>
         </>
@@ -358,13 +364,12 @@ function CorosyncSection({ c }: { c: CorosyncStatus | null }) {
             <HaStateBadge
               level={q.quorate && !q.activity_blocked ? 'healthy' : 'critical'}
               label={q.quorate ? (q.activity_blocked ? 'Yes, activity blocked' : 'Yes') : 'NO'}
-              size="md"
             />
           </SummaryItem>
           <SummaryItem label="Votes present">
             <Group gap="sm">
               <Text fz="lg" fw={600}>{q.total_votes ?? '?'} of {q.expected_votes ?? '?'} expected</Text>
-              {q.level === 'degraded' && <HaStateBadge level="degraded" label="Votes missing" size="md" />}
+              {q.level === 'degraded' && <HaStateBadge level="degraded" label="Votes missing" />}
             </Group>
           </SummaryItem>
           <SummaryItem label="Votes needed for quorum">
@@ -381,7 +386,7 @@ function CorosyncSection({ c }: { c: CorosyncStatus | null }) {
       <ProblemList problems={c.problems} />
       {c.error && (
         <Alert color="yellow" variant="light" icon={<IconHelpCircle size={22} />}>
-          <Text size="md">Part of the Corosync output could not be read: {c.error}</Text>
+          <Text size="md" style={{ whiteSpace: 'pre-line' }}>Part of the Corosync output could not be read:{'\n'}{c.error}</Text>
         </Alert>
       )}
 
@@ -398,7 +403,7 @@ function CorosyncSection({ c }: { c: CorosyncStatus | null }) {
                     <Table.Td style={mono}>{lk.address ?? '—'}</Table.Td>
                     <Table.Td>—</Table.Td>
                     <Table.Td>
-                      <HaStateBadge level={lk.level} label={lk.level === 'critical' ? 'FAULTY' : lk.level === 'healthy' ? 'Active, no faults' : (lk.status_text ?? 'Unknown')} size="md" />
+                      <HaStateBadge level={lk.level} label={lk.level === 'critical' ? 'FAULTY' : lk.level === 'healthy' ? 'Active, no faults' : (lk.status_text ?? 'Unknown')} />
                       {lk.status_text && lk.level !== 'healthy' && <Text size="md" mt={4}>{lk.status_text}</Text>}
                     </Table.Td>
                   </Table.Tr>
@@ -415,7 +420,7 @@ function CorosyncSection({ c }: { c: CorosyncStatus | null }) {
                       {member && <Text size="sm">Node ID {peer.nodeid}</Text>}
                     </Table.Td>
                     <Table.Td>
-                      <HaStateBadge level={peer.level} label={peer.status === 'this node' ? 'This node' : peer.status.toUpperCase()} size="md" />
+                      <HaStateBadge level={peer.level} label={peer.status === 'this node' ? 'This node' : peer.status.toUpperCase()} />
                     </Table.Td>
                   </Table.Tr>
                 );
@@ -435,7 +440,7 @@ function CorosyncSection({ c }: { c: CorosyncStatus | null }) {
                 <Table.Td>
                   <Group gap="sm">
                     <Text style={mono}>{m.name}</Text>
-                    {m.local && <StatusBadge status="neutral" label="This node" size="md" />}
+                    {m.local && <StatusBadge status="neutral" label="This node" size="xl" />}
                   </Group>
                 </Table.Td>
                 <Table.Td>{m.votes}</Table.Td>
@@ -475,10 +480,10 @@ function DrbdResourceCard({ res }: { res: DrbdResource }) {
         <Group justify="space-between" wrap="wrap" gap="sm">
           <Group gap="sm">
             <Text fw={700} fz="lg" style={mono}>{res.name}</Text>
-            {res.role && <StatusBadge status="neutral" label={`This node: ${res.role}`} size="md" />}
-            {res.suspended && <HaStateBadge level="critical" label={`I/O suspended (${res.suspended})`} size="md" />}
+            {res.role && <StatusBadge status="neutral" label={`This node: ${res.role}`} size="xl" />}
+            {res.suspended && <HaStateBadge level="critical" label={`I/O suspended (${res.suspended})`} />}
           </Group>
-          <HaStateBadge level={res.level} size="md" />
+          <HaStateBadge level={res.level} />
         </Group>
         <HaTable head={['Node', 'Role', 'Volume', 'Disk', 'Connection', 'Replication / sync']} label={`DRBD resource ${res.name}`}>
           {rows.map((r) => (
@@ -487,11 +492,11 @@ function DrbdResourceCard({ res }: { res: DrbdResource }) {
               <Table.Td>{r.role ?? '—'}</Table.Td>
               <Table.Td>{r.volume}</Table.Td>
               <Table.Td>
-                {r.disk ? <HaStateBadge level={r.diskLevel} label={r.disk} size="md" /> : <Text size="md">—</Text>}
+                {r.disk ? <HaStateBadge level={r.diskLevel} label={r.disk} /> : <Text size="md">—</Text>}
               </Table.Td>
               <Table.Td>
                 {r.connection && r.connectionLevel
-                  ? <HaStateBadge level={r.connectionLevel} label={r.connection} size="md" />
+                  ? <HaStateBadge level={r.connectionLevel} label={r.connection} />
                   : <Text size="md">—</Text>}
               </Table.Td>
               <Table.Td><SyncCell replication={r.replication} pct={r.syncPercent} /></Table.Td>
@@ -554,7 +559,7 @@ export function HaClusterStatus({ ha: haRaw }: { ha: unknown }) {
         <HaStateBadge level={ha.level} size="xl" />
         {source && <Text size="md">{source}</Text>}
       </Group>
-      {ha.error && (
+      {ha.error && ha.error !== ha.pcs?.error && (
         <Alert color="orange" variant="light" icon={<IconAlertTriangle size={22} />} title="Problem collecting cluster status">
           <Text size="md" style={{ whiteSpace: 'pre-wrap' }}>{ha.error}</Text>
         </Alert>

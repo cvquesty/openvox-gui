@@ -14,14 +14,16 @@ interface StatusBadgeProps {
   label?: string;
   leftSection?: ReactNode;
   variant?: 'light' | 'filled' | 'outline';
+  /** Mantine color override, e.g. a darker shade for white-on-color contrast. */
+  color?: string;
 }
 
-export function StatusBadge({ status, size = 'sm', label, leftSection, variant = 'light' }: StatusBadgeProps) {
+export function StatusBadge({ status, size = 'sm', label, leftSection, variant = 'light', color }: StatusBadgeProps) {
   const s = (status || '').toString().toLowerCase() || 'unreported';
   const key = s === 'unreported' || s === 'unknown' ? 'unreported' : s;
   return (
     <Badge
-      color={statusMantine(key)}
+      color={color ?? statusMantine(key)}
       variant={variant}
       size={size}
       tt={label ? 'none' : 'capitalize'}

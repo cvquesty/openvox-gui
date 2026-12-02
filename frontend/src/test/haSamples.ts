@@ -783,7 +783,7 @@ export const HA_UNPARSED = {
     "parsed": false,
     "level": "unknown",
     "problems": [],
-    "error": "corosync-cfgtool is not available on this host: bash: corosync-cfgtool: command not found Could not interpret corosync-quorumtool output (unexpected format or command error): Cannot initialize QUORUM service",
+    "error": "corosync-cfgtool is not available on this host: bash: corosync-cfgtool: command not found\nCould not interpret corosync-quorumtool output (unexpected format or command error): Cannot initialize QUORUM service",
     "links": {
       "parsed": false,
       "level": "unknown",

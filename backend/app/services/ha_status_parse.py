@@ -752,7 +752,7 @@ def parse_corosync(cfgtool_text: Optional[str], quorum_text: Optional[str]) -> D
         "parsed": bool(parts),
         "level": level,
         "problems": problems,
-        "error": " ".join(errors) if errors else None,
+        "error": "\n".join(errors) if errors else None,
         "links": links,
         "quorum": quorum,
     }
