@@ -1134,6 +1134,7 @@ export interface BackupSummary {
   alembic_revision?: string;
   size: number;
   format_version?: number;
+  warnings?: string[];
 }
 
 export interface BackupEntry {

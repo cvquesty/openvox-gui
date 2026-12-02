@@ -136,6 +136,8 @@ def create(
         _emit(data)
         return
     console.print(f"[green]Created[/green] {data.get('id')} ({data.get('scope')}, {data.get('mode')})")
+    for warning in data.get("warnings") or []:
+        console.print(f"[yellow]warning[/yellow] {warning}")
 
 
 @app.command("list")
@@ -193,6 +195,8 @@ def show(
             console.print(f"  {key}: {data.get(key)}")
     entries = data.get("entries") or []
     console.print(f"  entries: {len(entries)}")
+    for warning in data.get("warnings") or []:
+        console.print(f"[yellow]warning[/yellow] {warning}")
 
 
 @app.command("download")

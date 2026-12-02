@@ -482,6 +482,27 @@ if id bolt &>/dev/null; then
     log_ok "Ensured /home/bolt/.bolt/tmp (OpenBolt ssh.tmpdir)"
 fi
 
+# OpenVox units must be mode 0644. A root umask of 027 otherwise
+# creates them 0640 root:root, and the GUI service user cannot read
+# them while building a backup.
+chmod_openvox_units() {
+    local unit
+    for unit in \
+        openvox-gui.service \
+        openvox-gui-provisioner.service \
+        openvox-gui-fleet-health.service \
+        openvox-gui-fleet-health.timer \
+        openvox-gui-backup.service \
+        openvox-gui-backup.timer \
+        openvox-repo-sync.service \
+        openvox-repo-sync.timer
+    do
+        if [ -f "/etc/systemd/system/${unit}" ]; then
+            chmod 0644 "/etc/systemd/system/${unit}"
+        fi
+    done
+}
+
 sed "s|INSTALL_DIR|${INSTALL_DIR}|g" "${REPO_DIR}/config/openvox-gui.service" \
     | sed "s|User=puppet|User=${SERVICE_USER}|" \
     | sed "s|Group=puppet|Group=${SERVICE_GROUP}|" \
@@ -517,6 +538,7 @@ if [ -f "${INSTALL_DIR}/config/.env" ]; then
 fi
 
 systemctl daemon-reload
+chmod_openvox_units
 log_ok "Updated systemd service file (workers=${UVICORN_WORKERS})"
 
 # Update sudoers rules via the centralized manager (Option 1 / issue #36).
@@ -655,6 +677,12 @@ log_ok "Permissions fixed (owner: ${SERVICE_USER})"
 # the GUI fetches node status, trends, lists, etc. from PuppetDB.
 usermod -aG puppet "${SERVICE_USER}" 2>/dev/null || true
 log_ok "Ensured ${SERVICE_USER} is in the 'puppet' group for Puppet cert access"
+# Backups read /etc/puppetlabs/bolt (root:bolt, mode 0640/0660/0770).
+# Membership applies when openvox-gui is restarted at the end of the update.
+if getent group bolt >/dev/null 2>&1; then
+    usermod -aG bolt "${SERVICE_USER}" 2>/dev/null || true
+    log_ok "Ensured ${SERVICE_USER} is in the 'bolt' group for backup reads"
+fi
 
 # ─── Step 5b: SSL Configuration ──────────────────────────────
 # Check if SSL is enabled in .env; if not, offer to enable it
@@ -868,6 +896,8 @@ if [ "$BACKUP_INSTALLED" = "true" ]; then
         log_ok "Enabled nightly GUI backup timer (02:15)"
     fi
 fi
+
+chmod_openvox_units
 
 # 6e. Drop the puppetserver static-content mount config (only if
 # puppetserver is installed locally). Mirror is also reachable via

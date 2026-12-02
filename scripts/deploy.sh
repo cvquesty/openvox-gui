@@ -381,6 +381,27 @@ if [ "${UVICORN_WORKERS}" = "2" ] && command -v nproc >/dev/null 2>&1; then
     fi
 fi
 
+# OpenVox units must be mode 0644. A root umask of 027 otherwise
+# creates them 0640 root:root, and the GUI service user cannot read
+# them while building a backup.
+chmod_openvox_units() {
+    local unit
+    for unit in \
+        openvox-gui.service \
+        openvox-gui-provisioner.service \
+        openvox-gui-fleet-health.service \
+        openvox-gui-fleet-health.timer \
+        openvox-gui-backup.service \
+        openvox-gui-backup.timer \
+        openvox-repo-sync.service \
+        openvox-repo-sync.timer
+    do
+        if [ -f "/etc/systemd/system/${unit}" ]; then
+            chmod 0644 "/etc/systemd/system/${unit}"
+        fi
+    done
+}
+
 if [ -f "${REPO_DIR}/config/openvox-gui.service" ]; then
     sed "s|INSTALL_DIR|${INSTALL_DIR}|g" "${REPO_DIR}/config/openvox-gui.service" \
         | sed "s|User=puppet|User=${SERVICE_USER}|" \
@@ -409,6 +430,7 @@ if [ -f "${REPO_DIR}/config/openvox-gui.service" ]; then
     fi
     systemctl daemon-reload 2>/dev/null || true
     echo "  refreshed openvox-gui.service (workers=${UVICORN_WORKERS}, host=${APP_HOST})"
+    chmod_openvox_units
 fi
 
 chown -R "${SERVICE_USER}:${SERVICE_USER}" "${INSTALL_DIR}"
@@ -423,6 +445,12 @@ find "${INSTALL_DIR}/frontend/dist/" -type f -exec chmod 644 {} \; 2>/dev/null |
 # node data, trends, lists from PuppetDB.
 usermod -aG puppet "${SERVICE_USER}" 2>/dev/null || true
 echo "  ensured ${SERVICE_USER} in 'puppet' group for cert access"
+# Backups read /etc/puppetlabs/bolt (root:bolt, mode 0640/0660/0770).
+# Membership applies when openvox-gui is restarted at the end of deploy.
+if getent group bolt >/dev/null 2>&1; then
+    usermod -aG bolt "${SERVICE_USER}" 2>/dev/null || true
+    echo "  ensured ${SERVICE_USER} in 'bolt' group for backup reads"
+fi
 
 # 5. Agent installer feature (3.3.5-1+) -- idempotent
 #
@@ -553,6 +581,7 @@ for unit in openvox-gui-backup.service openvox-gui-backup.timer; do
 done
 
 systemctl daemon-reload 2>/dev/null || true
+chmod_openvox_units
 
 # 5e. Drop the puppetserver static-content mount config so that
 # /packages/* on port 8140 is served from PKG_REPO_DIR. Skip if

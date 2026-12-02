@@ -59,7 +59,16 @@ export function BackupSettings() {
     setBusy(true);
     try {
       const created = await backups.create({ scope, label });
-      notifications.show({ title: 'Backup created', message: created.id, color: 'green' });
+      const warnings = created.warnings || [];
+      if (warnings.length > 0) {
+        notifications.show({
+          title: 'Backup created with warnings',
+          message: warnings.join('\n'),
+          color: 'yellow',
+        });
+      } else {
+        notifications.show({ title: 'Backup created', message: created.id, color: 'green' });
+      }
       setLabel('');
       await load();
     } catch (err) {
@@ -275,6 +284,13 @@ export function BackupSettings() {
             <Text size="sm">Version {manifest.gui_version} · schema {manifest.alembic_revision || 'unknown'}</Text>
             <Text size="sm">Host {manifest.hostname} · by {manifest.created_by}</Text>
             {manifest.estate?.note && <Alert color="blue">{manifest.estate.note}</Alert>}
+            {(manifest.warnings || []).length > 0 && (
+              <Alert color="yellow" title="Skipped unreadable paths" data-testid="backup-warnings">
+                {(manifest.warnings || []).map((warning) => (
+                  <Text key={warning} size="sm">{warning}</Text>
+                ))}
+              </Alert>
+            )}
             <Text size="sm">{(manifest.entries || []).length} entries</Text>
             <Table>
               <Table.Tbody>
