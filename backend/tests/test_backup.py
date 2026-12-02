@@ -497,6 +497,66 @@ def test_api_rbac_reauth_and_restore(api):
     assert removed.status_code == 200
 
 
+def test_unreadable_paths_are_skipped_with_warnings(tree):
+    """A mode 000 unit file and directory must not fail the backup."""
+    blocked = tree.root / "config" / "openvox-gui.service"
+    hidden = tree.data / "host_metrics"
+    hidden.mkdir(parents=True, exist_ok=True)
+    (hidden / "sample.json").write_text("{}\n")
+    readable = tree.data / "reports" / "note.txt"
+    blocked.chmod(0)
+    hidden.chmod(0)
+    try:
+        with pytest.raises(PermissionError):
+            blocked.read_bytes()
+        created = tree.svc.create(scope="gui", label="partial", created_by="admin")
+    finally:
+        blocked.chmod(0o644)
+        hidden.chmod(0o755)
+    manifest = tree.svc.show(created["id"])
+    paths = [entry["path"] for entry in manifest["entries"]]
+    assert any(path.endswith("reports/note.txt") for path in paths)
+    assert readable.read_text() == "report-body\n"
+    assert not any(path.endswith("openvox-gui.service") for path in paths)
+    assert not any("host_metrics" in path for path in paths)
+    warnings = manifest["warnings"]
+    assert any(str(blocked) in item and "PermissionError" in item for item in warnings)
+    assert any(str(hidden) in item and "PermissionError" in item for item in warnings)
+    assert created["warnings"] == warnings
+    assert "backup.conf" not in "\n".join(paths)
+
+
+def test_api_create_reports_unreadable_warning(api):
+    blocked = api.tree.root / "config" / "openvox-gui.service"
+    blocked.chmod(0)
+    try:
+        with pytest.raises(PermissionError):
+            blocked.read_bytes()
+        created = api.post("/api/v1/backups", json={"scope": "gui", "label": "partial"})
+    finally:
+        blocked.chmod(0o644)
+    assert created.status_code == 200, created.text
+    body = created.json()
+    assert any(str(blocked) in item for item in body["warnings"])
+    shown = api.get(f"/api/v1/backups/{body['id']}")
+    assert shown.status_code == 200, shown.text
+    paths = [entry["path"] for entry in shown.json()["entries"]]
+    assert not any(path.endswith("openvox-gui.service") for path in paths)
+    assert any(str(blocked) in item for item in shown.json()["warnings"])
+
+
+def test_api_unexpected_exception_is_json_error(api, monkeypatch):
+    def boom(*_args, **_kwargs):
+        raise RuntimeError("disk exploded")
+
+    monkeypatch.setattr(api.tree.svc, "create", boom)
+    response = api.post("/api/v1/backups", json={"scope": "gui", "label": "nope"})
+    assert response.status_code == 500
+    assert response.json()["detail"] == {"code": "error", "message": "backup failed"}
+    assert "disk exploded" not in response.text
+    assert "Traceback" not in response.text
+
+
 def test_archive_mode_is_owner_only(tree):
     created = tree.svc.create(created_by="admin")
     mode = stat.S_IMODE(tree.svc.archive_path(created["id"]).stat().st_mode)

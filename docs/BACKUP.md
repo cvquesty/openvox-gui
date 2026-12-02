@@ -63,7 +63,14 @@ files/<absolute path mirrored>...
 
 `manifest.json`: format version, GUI `VERSION`, alembic revision, scope
 (`gui`|`estate`), mode (`single`|`clustered`), hostname, created_at (UTC),
-created_by, label, and a sha256 + mode + owner for every entry.
+created_by, label, a sha256 + mode + owner for every entry, and `warnings`.
+
+A path that exists but cannot be read (permission denied on a systemd unit
+or a Bolt file) is skipped. The backup still succeeds. Each skipped path is
+listed in `warnings` on the manifest and on the create result. Install and
+update set OpenVox unit files to mode 0644 and add the GUI service user to
+the `bolt` group when that group exists, so those paths are readable after
+the next deploy and service restart.
 
 ## Tier 1 inventory (GUI)
 

@@ -11,6 +11,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Backup create returned 500 when a collected path was unreadable.**
+  `POST /api/v1/backups` raised `PermissionError` on
+  `/etc/systemd/system/openvox-gui.service` (mode 0640 root:root) and would
+  do the same for `/etc/puppetlabs/bolt` files when the GUI user was not in
+  the `bolt` group. `install.sh`, `scripts/update_local.sh`, and
+  `scripts/deploy.sh` now install OpenVox systemd units as mode 0644 and add
+  the GUI service user to `bolt` when that group exists. Collection skips a
+  path that is still unreadable and records it on `manifest.warnings` and
+  the create result. Unexpected backup API errors return a JSON 500 from
+  the backup error helper.
+- **Fleet Compliance crashed once trend buckets were present.**
+  `GET /api/insights/compliance` stored each hour's compliant count in the
+  same variable as the census node list, then called `len()` on that int
+  (`TypeError: object of type 'int' has no len()`). The census lists stay
+  lists. The chart uses the hourly counts.
+
 ### Added
 - **Backup and restore.** Admin API `/api/v1/backups`, `ovox backup` /
   `ovox restore`, and Settings → Backup. Archives are age passphrase

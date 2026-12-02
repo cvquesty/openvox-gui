@@ -7,6 +7,7 @@ written into the archive, the app database, or a log line.
 """
 from __future__ import annotations
 
+import errno
 import fcntl
 import json
 import logging
@@ -471,6 +472,7 @@ class BackupService:
             "alembic_revision": manifest.get("alembic_revision") or "",
             "size": path.stat().st_size if path.is_file() else 0,
             "format_version": manifest.get("format_version") or FORMAT_VERSION,
+            "warnings": list(manifest.get("warnings") or []),
         }
 
     def prune(self, keep: Optional[int] = None) -> Dict[str, Any]:
@@ -517,7 +519,7 @@ class BackupService:
         when = when.astimezone(timezone.utc)
         backup_id = self._new_id(scope, when)
         mode = self.current_mode()
-        files = self._collect_files(scope)
+        files, warnings = self._collect_files(scope)
         db_name, db_bytes, db_mode, db_owner = self._dump_database()
         files[db_name] = (db_bytes, db_mode, db_owner)
         if scope == "estate":
@@ -542,6 +544,7 @@ class BackupService:
             "created_by": created_by or "unknown",
             "label": _clean_label(label),
             "entries": entries,
+            "warnings": warnings,
         }
         if scope == "estate":
             manifest["estate"] = {
@@ -880,18 +883,20 @@ class BackupService:
 
     # ── collection ─────────────────────────────────────────────────────
 
-    def _collect_files(self, scope: str) -> Dict[str, Tuple[bytes, str, str]]:
+    def _collect_files(self, scope: str) -> Tuple[Dict[str, Tuple[bytes, str, str]], List[str]]:
         found: Dict[str, Tuple[bytes, str, str]] = {}
+        warnings: List[str] = []
         for path in self._gui_paths():
-            self._add_path(path, found)
+            self._add_path(path, found, warnings=warnings)
         if scope == "estate":
             for paths in _ESTATE_LOCAL.values():
                 for path in paths:
-                    self._add_path(path, found, walk_root=path if path.is_dir() else None)
+                    walk_root = path if path.is_dir() else None
+                    self._add_path(path, found, walk_root=walk_root, warnings=warnings)
             code = self._code_refs()
             payload = (json.dumps(code, indent=2, sort_keys=True) + "\n").encode("utf-8")
             found["estate/code-refs.json"] = (payload, "0644", "0:0")
-        return found
+        return found, warnings
 
     def _estate_members(self) -> Dict[str, Tuple[bytes, str, str]]:
         cfg = self.cluster_config()
@@ -1007,36 +1012,63 @@ class BackupService:
         path: Path,
         found: Dict[str, Tuple[bytes, str, str]],
         walk_root: Optional[Path] = None,
+        warnings: Optional[List[str]] = None,
     ) -> None:
-        if self._excluded(path) or not path.exists():
+        if warnings is None:
+            warnings = []
+        if self._excluded(path):
             return
-        if path.is_symlink():
-            target = path.resolve()
-            anchor = walk_root or path.parent
-            if anchor not in target.parents and target != anchor:
-                logger.info("backup skipped symlink that leaves %s", anchor)
+        try:
+            path.stat()
+        except FileNotFoundError:
+            return
+        except OSError as exc:
+            if _access_denied(exc):
+                _record_unreadable(path, warnings, exc)
                 return
-            if not target.is_file():
+            raise
+        try:
+            if path.is_symlink():
+                target = path.resolve()
+                anchor = walk_root or path.parent
+                if anchor not in target.parents and target != anchor:
+                    logger.info("backup skipped symlink that leaves %s", anchor)
+                    return
+                if not target.is_file():
+                    return
+                data = target.read_bytes()
+                mode, owner = file_mode_owner(target)
+                self._put_file(path, data, mode, owner, found)
                 return
-            data = target.read_bytes()
-            mode, owner = file_mode_owner(target)
-            self._put_file(path, data, mode, owner, found)
+            if path.is_dir():
+                def _on_walk_error(exc: OSError) -> None:
+                    failed = _failed_path(exc, path)
+                    if _access_denied(exc):
+                        _record_unreadable(failed, warnings, exc)
+                        return
+                    raise exc
+
+                for dirpath, dirnames, filenames in os.walk(path, followlinks=False, onerror=_on_walk_error):
+                    kept = []
+                    for dirname in dirnames:
+                        candidate = Path(dirpath) / dirname
+                        if not self._excluded(candidate):
+                            kept.append(dirname)
+                    dirnames[:] = kept
+                    for filename in filenames:
+                        self._add_path(Path(dirpath) / filename, found, walk_root=path, warnings=warnings)
+                return
+            if not path.is_file():
+                return
+            data = path.read_bytes()
+            mode, owner = file_mode_owner(path)
+        except FileNotFoundError:
             return
-        if path.is_dir():
-            for dirpath, dirnames, filenames in os.walk(path, followlinks=False):
-                kept = []
-                for dirname in dirnames:
-                    candidate = Path(dirpath) / dirname
-                    if not self._excluded(candidate):
-                        kept.append(dirname)
-                dirnames[:] = kept
-                for filename in filenames:
-                    self._add_path(Path(dirpath) / filename, found, walk_root=path)
-            return
-        if not path.is_file():
-            return
-        data = path.read_bytes()
-        mode, owner = file_mode_owner(path)
+        except OSError as exc:
+            if _access_denied(exc):
+                _record_unreadable(path, warnings, exc)
+                return
+            raise
         self._put_file(path, data, mode, owner, found)
 
     def _put_file(self, path: Path, data: bytes, mode: str, owner: str, found: Dict[str, Tuple[bytes, str, str]]) -> None:
@@ -1177,6 +1209,28 @@ def _scope_from_id(backup_id: str) -> str:
     return ""
 
 
+def _access_denied(exc: BaseException) -> bool:
+    if isinstance(exc, PermissionError):
+        return True
+    return isinstance(exc, OSError) and exc.errno in (errno.EACCES, errno.EPERM)
+
+
+def _failed_path(exc: OSError, fallback: Path) -> Path:
+    name = getattr(exc, "filename", None)
+    if isinstance(name, bytes):
+        name = os.fsdecode(name)
+    if isinstance(name, str) and name:
+        return Path(name)
+    return fallback
+
+
+def _record_unreadable(path: Path, warnings: List[str], exc: BaseException) -> None:
+    text = f"skipped unreadable path {path}: {type(exc).__name__}"
+    logger.warning("backup %s", text)
+    if text not in warnings:
+        warnings.append(text)
+
+
 def _clean_label(label: str) -> str:
     return (label or "").replace("\n", " ").replace("\r", " ").strip()[:200]
 
@@ -1195,6 +1249,7 @@ def _public_manifest(manifest: Dict[str, Any]) -> Dict[str, Any]:
         "label",
         "entries",
         "estate",
+        "warnings",
     )
     return {key: manifest.get(key) for key in allowed if key in manifest}
 

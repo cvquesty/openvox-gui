@@ -1408,6 +1408,27 @@ else
     log_info "  Compilers: bolt script run ${INSTALL_DIR}/scripts/bootstrap-compiler-enc.sh --api-base 'https://gui:4567,...'"
 fi
 
+# OpenVox units must be mode 0644. A root umask of 027 otherwise
+# creates them 0640 root:root, and the GUI service user cannot read
+# them while building a backup.
+chmod_openvox_units() {
+    local unit
+    for unit in \
+        openvox-gui.service \
+        openvox-gui-provisioner.service \
+        openvox-gui-fleet-health.service \
+        openvox-gui-fleet-health.timer \
+        openvox-gui-backup.service \
+        openvox-gui-backup.timer \
+        openvox-repo-sync.service \
+        openvox-repo-sync.timer
+    do
+        if [ -f "/etc/systemd/system/${unit}" ]; then
+            chmod 0644 "/etc/systemd/system/${unit}"
+        fi
+    done
+}
+
 # ─── Step 7: Systemd Service ─────────────────────────────────
 
 log_step 7 "Systemd Service"
@@ -1459,6 +1480,8 @@ if [ -f "${SCRIPT_DIR}/config/openvox-gui-provisioner.service" ]; then
         > /etc/systemd/system/openvox-gui-provisioner.service
     log_ok "Installed openvox-gui-provisioner.service"
 fi
+
+chmod_openvox_units
 
 # Belt-and-suspenders: ensure PUPPET_SERVER_HOST is defined before invoking the
 # sudoers manager (the Let's Encrypt rule references it). This mirrors the
@@ -1681,6 +1704,13 @@ else
     log_info "The Orchestration page will show install instructions until OpenBolt is available."
 fi
 
+# Backups read /etc/puppetlabs/bolt (root:bolt, mode 0640/0660/0770).
+# The new group is picked up when the service starts at the end of install.
+if getent group bolt >/dev/null 2>&1; then
+    usermod -aG bolt "${SERVICE_USER}" 2>/dev/null || true
+    log_ok "Ensured ${SERVICE_USER} is in the 'bolt' group for backup reads"
+fi
+
 # ─── Step 10: Agent Package Mirror (3.3.5-1+) ───────────────────────────
 #
 # Sets up a local OpenVox package mirror under ${PKG_REPO_DIR} so
@@ -1838,6 +1868,8 @@ if [ "$CONFIGURE_PKG_REPO" = "true" ]; then
     else
         log_warn "openvox-gui-backup systemd units not found in source tree"
     fi
+
+    chmod_openvox_units
 
     # 4. Install the puppetserver static-content mount config so that
     # /packages/* on port 8140 serves directly from ${PKG_REPO_DIR}.
