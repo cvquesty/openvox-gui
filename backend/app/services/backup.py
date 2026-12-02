@@ -28,6 +28,11 @@ from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 from sqlalchemy.engine.url import make_url
 
+try:
+    import psycopg2
+except ImportError:  # the offline ovox path can run without the GUI venv extras
+    psycopg2 = None
+
 from .. import __version__
 from .backup_format import (
     FORMAT_VERSION,
@@ -56,6 +61,22 @@ _SCHEDULE_RE = re.compile(r"^[A-Za-z0-9*:,./_ +-]{1,64}$")
 DEFAULT_RETENTION = 5
 CONFIRM_TTL_SECONDS = 900
 _ADVISORY_LOCK_KEY = 0x4F56424B  # stable key for pg_try_advisory_lock
+
+PG_APP_SCHEMA = "public"
+PG_TOOL_TIMEOUT = 1800
+_PG_BIN_GLOBS = ("usr/lib/postgresql/*/bin", "usr/pgsql-*/bin")
+_PG_VERSION_RE = re.compile(r"\(PostgreSQL\)\s+(\d+)")
+_SSLMODES = ("disable", "allow", "prefer", "require", "verify-ca", "verify-full")
+_LIBPQ_QUERY_ENV = {
+    "sslrootcert": "PGSSLROOTCERT",
+    "sslcert": "PGSSLCERT",
+    "sslkey": "PGSSLKEY",
+    "sslcrl": "PGSSLCRL",
+    "target_session_attrs": "PGTARGETSESSIONATTRS",
+    "application_name": "PGAPPNAME",
+}
+_CRED_URL_RE = re.compile(r"(postgres(?:ql)?(?:\+\w+)?://)[^@\s/]*@", re.IGNORECASE)
+_PASSWORD_KV_RE = re.compile(r"(password\s*=\s*)\S+", re.IGNORECASE)
 
 # Tier 2 local paths. Remote hosts are recorded, not contacted.
 _ESTATE_LOCAL = {
@@ -112,43 +133,229 @@ def uses_postgres(database_url: str) -> bool:
         return database_url.startswith("postgres")
 
 
-def postgres_dump_command(database_url: str) -> Tuple[List[str], Dict[str, str]]:
-    """pg_dump argv and env. The password is only placed in ``PGPASSWORD``."""
+def _pg_tool_dirs() -> List[Path]:
+    """Versioned client directories: Debian/Ubuntu and PGDG RPM layouts."""
+    dirs: List[Path] = []
+    override = os.environ.get("OPENVOX_GUI_PG_BINDIR", "").strip()
+    if override:
+        dirs.append(Path(override))
+    for pattern in _PG_BIN_GLOBS:
+        dirs.extend(sorted(Path("/").glob(pattern)))
+    return dirs
+
+
+def pg_tool_major(binary: str) -> Optional[int]:
+    """Major version from ``<tool> --version``, or None when it cannot run."""
+    try:
+        proc = subprocess.run(
+            [binary, "--version"], capture_output=True, text=True, check=False, timeout=15
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    match = _PG_VERSION_RE.search(proc.stdout or "")
+    return int(match.group(1)) if match else None
+
+
+def pg_client_missing_message(name: str, server_major: Optional[int]) -> str:
+    version = f"version {server_major}" if server_major else "matching the database server version"
+    return (
+        f"{name} not found on {socket.getfqdn()}; install the postgresql client package "
+        f"({version}), or run scripts/ensure-pg-client.sh on this console"
+    )
+
+
+def find_pg_tool(name: str, server_major: Optional[int] = None) -> Tuple[str, int]:
+    """Newest working ``pg_dump`` / ``pg_restore`` on this host and its major version.
+
+    A systemd service only has the default PATH, and PGDG installs to
+    ``/usr/pgsql-<N>/bin``. pg_dump refuses to dump a newer server, so the
+    newest client wins. A binary that cannot report its version does not
+    count: on Debian and Ubuntu ``/usr/bin/pg_dump`` is the
+    postgresql-client-common wrapper, which exits non-zero when no
+    ``postgresql-client-<N>`` package is installed.
+    """
+    candidates: List[str] = []
+    for directory in _pg_tool_dirs():
+        path = directory / name
+        if path.is_file() and os.access(path, os.X_OK):
+            candidates.append(str(path))
+    on_path = shutil.which(name)
+    if on_path:
+        candidates.append(on_path)
+    best: Optional[Tuple[str, int]] = None
+    for candidate in dict.fromkeys(candidates):
+        major = pg_tool_major(candidate)
+        if major is not None and (best is None or major > best[1]):
+            best = (candidate, major)
+    if best is None:
+        if candidates:
+            logger.error("backup %s candidates did not run: %s", name, ", ".join(candidates))
+        raise BackupError(pg_client_missing_message(name, server_major))
+    return best
+
+
+def _libpq_env(database_url: str) -> Dict[str, str]:
+    """libpq environment for the database URL. The password goes only in ``PGPASSWORD``."""
     url = make_url(database_url)
-    cmd = ["pg_dump", "-Fc", "--no-password", "-d", url.database or "openvox_gui"]
-    if url.host:
-        cmd.extend(["-h", url.host])
-    if url.port:
-        cmd.extend(["-p", str(url.port)])
-    if url.username:
-        cmd.extend(["-U", url.username])
     env = os.environ.copy()
+    for key in ("PGPASSWORD", "PGSERVICE", "PGDATABASE", "PGHOST", "PGPORT", "PGUSER", "PGSSLMODE"):
+        env.pop(key, None)
+    if url.host:
+        env["PGHOST"] = url.host
+    if url.port:
+        env["PGPORT"] = str(url.port)
+    if url.username:
+        env["PGUSER"] = url.username
+    env["PGDATABASE"] = url.database or "openvox_gui"
     if url.password:
-        env["PGPASSWORD"] = url.password
+        env["PGPASSWORD"] = str(url.password)
+    env.setdefault("PGCONNECT_TIMEOUT", "15")
+    query = {key.lower(): value for key, value in url.query.items()}
+    ssl = query.get("sslmode") or query.get("ssl")
+    if isinstance(ssl, (list, tuple)):
+        ssl = ssl[-1] if ssl else None
+    if ssl:
+        mode = str(ssl).strip().lower()
+        mode = {"true": "require", "1": "require", "false": "disable", "0": "disable"}.get(mode, mode)
+        if mode in _SSLMODES:
+            env["PGSSLMODE"] = mode
+    for key, var in _LIBPQ_QUERY_ENV.items():
+        value = query.get(key)
+        if isinstance(value, (list, tuple)):
+            value = value[-1] if value else None
+        if value:
+            env[var] = str(value)
+    return env
+
+
+def postgres_dump_command(
+    database_url: str, dest: Path, binary: str = "pg_dump"
+) -> Tuple[List[str], Dict[str, str]]:
+    """pg_dump argv and env. The password is only placed in ``PGPASSWORD``.
+
+    Only the application schema is dumped. Replication extensions such as
+    Spock keep their catalogs in their own schema, owned by a superuser the
+    GUI role cannot read, and they describe one node, not the GUI.
+    """
+    env = _libpq_env(database_url)
+    cmd = [
+        binary,
+        "--format=custom",
+        "--no-password",
+        f"--schema={PG_APP_SCHEMA}",
+        f"--file={dest}",
+        f"--dbname={env['PGDATABASE']}",
+    ]
     return cmd, env
 
 
-def postgres_restore_command(database_url: str, dump_path: Path) -> Tuple[List[str], Dict[str, str]]:
-    url = make_url(database_url)
+def postgres_restore_command(
+    database_url: str, dump_path: Path, binary: str = "pg_restore"
+) -> Tuple[List[str], Dict[str, str]]:
+    env = _libpq_env(database_url)
     cmd = [
-        "pg_restore",
+        binary,
         "--no-password",
         "--clean",
         "--if-exists",
-        "-d",
-        url.database or "openvox_gui",
+        f"--dbname={env['PGDATABASE']}",
+        str(dump_path),
     ]
-    if url.host:
-        cmd.extend(["-h", url.host])
-    if url.port:
-        cmd.extend(["-p", str(url.port)])
-    if url.username:
-        cmd.extend(["-U", url.username])
-    cmd.append(str(dump_path))
-    env = os.environ.copy()
-    if url.password:
-        env["PGPASSWORD"] = url.password
     return cmd, env
+
+
+def postgres_server_major(database_url: str) -> Optional[int]:
+    """Server major version, or None when the preflight cannot connect.
+
+    A failed preflight is not fatal: pg_dump then reports the real
+    connection error.
+    """
+    if psycopg2 is None:
+        return None
+    env = _libpq_env(database_url)
+    kwargs = {
+        "host": env.get("PGHOST"),
+        "port": env.get("PGPORT"),
+        "user": env.get("PGUSER"),
+        "password": env.get("PGPASSWORD"),
+        "dbname": env.get("PGDATABASE"),
+        "sslmode": env.get("PGSSLMODE"),
+        "sslrootcert": env.get("PGSSLROOTCERT"),
+        "sslcert": env.get("PGSSLCERT"),
+        "sslkey": env.get("PGSSLKEY"),
+        "connect_timeout": env.get("PGCONNECT_TIMEOUT"),
+    }
+    try:
+        conn = psycopg2.connect(**{key: value for key, value in kwargs.items() if value})
+    except Exception as exc:
+        logger.warning("backup preflight could not connect to Postgres: %s", type(exc).__name__)
+        return None
+    try:
+        return int(conn.server_version) // 10000
+    finally:
+        conn.close()
+
+
+def scrub_pg_output(text: str, database_url: str) -> str:
+    """Tool output safe for logs and the UI: no password, no credential URL."""
+    out = text or ""
+    try:
+        password = make_url(database_url).password
+    except Exception:
+        password = None
+    if password:
+        out = out.replace(str(password), "***")
+    out = _CRED_URL_RE.sub(r"\1***@", out)
+    out = _PASSWORD_KV_RE.sub(r"\1***", out)
+    return out
+
+
+def _pg_error_summary(stderr: str) -> str:
+    lines = [line.strip() for line in (stderr or "").splitlines() if line.strip()]
+    errors = [line for line in lines if "error" in line.lower() or "fatal" in line.lower()]
+    picked = errors[-3:] if errors else lines[-3:]
+    text = " | ".join(picked)
+    return text[:600]
+
+
+def _pg_hint(stderr: str, tool: str) -> str:
+    text = (stderr or "").lower()
+    if "server version mismatch" in text or "unsupported version" in text:
+        return (
+            f"The {tool} client is older than the database server. Install the PostgreSQL "
+            "client package that matches the server major version on this console."
+        )
+    if "password authentication failed" in text or "no password supplied" in text:
+        return "Check the user and password in OPENVOX_GUI_DATABASE_URL in config/.env."
+    if "no pg_hba.conf entry" in text:
+        return "Allow this console in pg_hba.conf on the database server for the openvox_gui database."
+    if "permission denied" in text or "must be owner" in text:
+        return "The openvox_gui role cannot read an object in the application schema. Grant it on the database server."
+    if "ssl" in text:
+        return "Check sslmode (or ssl=) in OPENVOX_GUI_DATABASE_URL against the server's SSL settings."
+    if "could not connect" in text or "connection refused" in text or "timeout expired" in text or "could not translate host name" in text:
+        return "Check that this console can reach the database host and port in OPENVOX_GUI_DATABASE_URL."
+    return ""
+
+
+def _pg_failure(tool: str, rc: int, stderr: str, database_url: str) -> BackupError:
+    clean = scrub_pg_output(stderr, database_url)
+    logger.error("backup %s failed rc=%s stderr=%s", tool, rc, clean.strip()[:4000])
+    summary = _pg_error_summary(clean) or "no error output"
+    hint = _pg_hint(clean, tool)
+    message = f"{tool} failed (exit {rc}): {summary}"
+    if hint:
+        message += f". {hint}"
+    return BackupError(message)
+
+
+def _check_client_version(tool: str, binary: str, client: int, server: Optional[int]) -> None:
+    if server is not None and client < server:
+        raise BackupError(
+            f"{tool} {client} ({binary}) on {socket.getfqdn()} is older than the PostgreSQL "
+            f"{server} server; install the postgresql client package (version {server}), "
+            "or run scripts/ensure-pg-client.sh on this console"
+        )
 
 
 def dump_sqlite(src: Path, dest: Path) -> None:
@@ -180,27 +387,48 @@ def restore_sqlite(src: Path, dest: Path) -> None:
         source.close()
 
 
-def dump_postgres(database_url: str, dest: Path) -> None:
-    cmd, env = postgres_dump_command(database_url)
-    logger.info("backup pg_dump -Fc database=%s", make_url(database_url).database)
+def _run_pg_tool(tool: str, cmd: List[str], env: Dict[str, str], database_url: str) -> None:
     try:
-        proc = subprocess.run(cmd, capture_output=True, env=env, check=False)
+        proc = subprocess.run(
+            cmd, capture_output=True, text=True, env=env, check=False, timeout=PG_TOOL_TIMEOUT
+        )
     except FileNotFoundError as exc:
-        raise BackupError("pg_dump is not installed") from exc
+        raise BackupError(f"{tool} is not installed on this console") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise BackupError(f"{tool} timed out after {PG_TOOL_TIMEOUT} seconds") from exc
+    except OSError as exc:
+        raise BackupError(f"{tool} could not start ({type(exc).__name__})") from exc
     if proc.returncode != 0:
-        raise BackupError("pg_dump failed")
-    dest.write_bytes(proc.stdout)
+        raise _pg_failure(tool, proc.returncode, proc.stderr or "", database_url)
+    if proc.stderr and proc.stderr.strip():
+        logger.info("backup %s stderr=%s", tool, scrub_pg_output(proc.stderr, database_url).strip()[:2000])
+
+
+def dump_postgres(database_url: str, dest: Path) -> None:
+    server = postgres_server_major(database_url)
+    binary, client = find_pg_tool("pg_dump", server)
+    _check_client_version("pg_dump", binary, client, server)
+    cmd, env = postgres_dump_command(database_url, dest, binary=binary)
+    logger.info(
+        "backup pg_dump binary=%s client=%s server=%s host=%s database=%s",
+        binary, client, server, env.get("PGHOST") or "local", env.get("PGDATABASE"),
+    )
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    _run_pg_tool("pg_dump", cmd, env, database_url)
+    if not dest.is_file() or dest.stat().st_size == 0:
+        raise BackupError("pg_dump exited 0 but wrote no dump file")
 
 
 def restore_postgres(database_url: str, dump_path: Path) -> None:
-    cmd, env = postgres_restore_command(database_url, dump_path)
-    logger.info("backup pg_restore database=%s", make_url(database_url).database)
-    try:
-        proc = subprocess.run(cmd, capture_output=True, env=env, check=False)
-    except FileNotFoundError as exc:
-        raise BackupError("pg_restore is not installed") from exc
-    if proc.returncode != 0:
-        raise BackupError("pg_restore failed")
+    server = postgres_server_major(database_url)
+    binary, client = find_pg_tool("pg_restore", server)
+    _check_client_version("pg_restore", binary, client, server)
+    cmd, env = postgres_restore_command(database_url, dump_path, binary=binary)
+    logger.info(
+        "backup pg_restore binary=%s client=%s server=%s host=%s database=%s",
+        binary, client, server, env.get("PGHOST") or "local", env.get("PGDATABASE"),
+    )
+    _run_pg_tool("pg_restore", cmd, env, database_url)
 
 
 def alembic_script_revisions() -> set:
