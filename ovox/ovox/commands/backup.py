@@ -162,6 +162,7 @@ def list_backups(
     table.add_column("Mode")
     table.add_column("Created")
     table.add_column("Label")
+    table.add_column("Console")
     for row in rows:
         table.add_row(
             str(row.get("id") or ""),
@@ -169,8 +170,12 @@ def list_backups(
             str(row.get("mode") or ""),
             str(row.get("created_at") or ""),
             str(row.get("label") or ""),
+            str(row.get("node") or ""),
         )
     console.print(table)
+    for node in data.get("nodes") or []:
+        if not node.get("ok"):
+            console.print(f"[yellow]warning[/yellow] console {node.get('node')} not listed: {node.get('error')}")
 
 
 @app.command("show")
@@ -292,13 +297,21 @@ def prune(
         _prune_local(ctx, json_output, keep)
         return
     rows = list(data.get("backups") or [])
-    rows.sort(key=lambda row: (row.get("created_at") or "", row.get("id") or ""))
-    victims = rows[: max(len(rows) - keep, 0)]
+    # Clustered lists merge every console. Retention is per console, so a
+    # timer on one console never trims another console's archives.
+    by_node: dict = {}
+    for row in rows:
+        by_node.setdefault(row.get("node") or "", []).append(row)
+    victims = []
+    for node_rows in by_node.values():
+        node_rows.sort(key=lambda row: (row.get("created_at") or "", row.get("id") or ""))
+        victims.extend(node_rows[: max(len(node_rows) - keep, 0)])
     removed = []
     for row in victims:
         backup_id = row.get("id")
+        params = {"node": row["node"]} if row.get("node") else None
         try:
-            client.delete(f"/api/v1/backups/{backup_id}")
+            client.delete(f"/api/v1/backups/{backup_id}", params=params)
         except OvoxAPIError as exc:
             _api_fail(ctx, json_output, exc)
             return

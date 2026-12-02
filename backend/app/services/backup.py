@@ -109,9 +109,19 @@ _BOLT_FILES = (
 
 
 def hostname_token() -> str:
-    raw = socket.gethostname().split(".")[0]
-    cleaned = _HOST_RE.sub("", raw) or "localhost"
-    return cleaned[:40]
+    """Host part of a backup id. The full FQDN: clustered consoles often
+    share a first label (openvox.site-a…, openvox.site-b…) and run the
+    nightly create at the same minute."""
+    raw = socket.gethostname()
+    if "." not in raw:
+        try:
+            fqdn = socket.getfqdn()
+        except OSError:
+            fqdn = ""
+        if "." in fqdn and fqdn.split(".")[0] == raw.split(".")[0]:
+            raw = fqdn
+    cleaned = _HOST_RE.sub("", raw.lower()).strip(".") or "localhost"
+    return cleaned[:120]
 
 
 def sqlite_path(database_url: str) -> Optional[Path]:
