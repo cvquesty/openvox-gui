@@ -11,6 +11,10 @@ export const STATUS_MANTINE: Record<string, string> = {
   active: 'teal',
   inactive: 'red',
   unknown: 'gray',
+  healthy: 'teal',
+  degraded: 'orange',
+  critical: 'red',
+  neutral: 'gray',
 };
 
 export const STATUS_HEX: Record<string, string> = {

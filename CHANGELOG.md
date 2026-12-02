@@ -20,6 +20,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   implemented yet. The branch's `3.15.0-a.1` version bump was intentionally
   not taken because it would lower the version below 3.15.0-beta.2.
 
+### Changed
+- **Readable Pacemaker / Corosync / DRBD pane (Settings → Services).** The
+  backend now parses `pcs status` / `crm_mon` (Pacemaker 1.1 and 2.x),
+  `corosync-cfgtool -s`, `corosync-quorumtool -s` and `drbdadm status`
+  (DRBD 9, plus `/proc/drbd` for 8.4) into structured JSON with a
+  healthy / degraded / critical level per node, resource, link, and volume
+  (`backend/app/services/ha_status_parse.py`). Corosync is now collected
+  locally and in the same Bolt command as pcs and DRBD. The pane shows
+  quorum, DC, node and resource state, failed actions, link and vote status,
+  DRBD role, connection, disk state, and resync progress. Large text, and
+  problem states named in words with an icon as well as color. The original
+  output stays behind a "Show raw output" toggle with a Copy button. Output
+  that cannot be parsed falls back to an expanded raw block with an
+  explanation. Legacy `ha.pcs` keys (`primary_node`, `vip_node`, `online`,
+  ...) are unchanged.
+
 ## [3.15.0-beta.2] - 2026-12-02
 
 ### Changed
