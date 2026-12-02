@@ -43,6 +43,7 @@ from .routers import metrics as metrics_router
 from .routers import infra as infra_router
 from .routers import maintenance as maintenance_router
 from .routers import provisioning as provisioning_router
+from .routers import backups as backups_router
 from .services.puppetdb import puppetdb_service
 from .utils.exceptions import OpenVoxError
 
@@ -308,7 +309,7 @@ if allowed_origins:
         allow_origins=allowed_origins,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "DELETE"],
-        allow_headers=["Authorization", "Content-Type"],
+        allow_headers=["Authorization", "Content-Type", "X-OpenVox-Reauth"],
     )
 
 # Authentication middleware
@@ -335,6 +336,7 @@ app.include_router(metrics_router.router)
 app.include_router(infra_router.router)
 app.include_router(maintenance_router.router)
 app.include_router(provisioning_router.router)
+app.include_router(backups_router.router)
 
 # Serve React frontend static files
 frontend_dist = Path(__file__).parent.parent.parent / "frontend" / "dist"

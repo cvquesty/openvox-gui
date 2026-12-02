@@ -849,6 +849,26 @@ if [ "$FLEET_INSTALLED" = "true" ]; then
     fi
 fi
 
+# 6d3. Nightly encrypted GUI backup. Enable on first install only.
+BACKUP_INSTALLED="false"
+for unit in openvox-gui-backup.service openvox-gui-backup.timer; do
+    if [ -f "${REPO_DIR}/config/${unit}" ]; then
+        sed "s|INSTALL_DIR|${INSTALL_DIR}|g" "${REPO_DIR}/config/${unit}" \
+            | sed "s|SERVICE_USER|${SERVICE_USER}|g" \
+            | sed "s|SERVICE_GROUP|${SERVICE_GROUP}|g" \
+            > "/etc/systemd/system/${unit}"
+        BACKUP_INSTALLED="true"
+    fi
+done
+if [ "$BACKUP_INSTALLED" = "true" ]; then
+    systemctl daemon-reload 2>/dev/null || true
+    log_ok "Installed openvox-gui-backup.{service,timer}"
+    if ! systemctl is-enabled --quiet openvox-gui-backup.timer 2>/dev/null; then
+        systemctl enable --now openvox-gui-backup.timer >/dev/null 2>&1 || true
+        log_ok "Enabled nightly GUI backup timer (02:15)"
+    fi
+fi
+
 # 6e. Drop the puppetserver static-content mount config (only if
 # puppetserver is installed locally). Mirror is also reachable via
 # the openvox-gui port as a fallback.

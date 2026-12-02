@@ -1,0 +1,27 @@
+[Unit]
+Description=OpenVox GUI encrypted backup
+Documentation=file:///opt/openvox-gui/docs/BACKUP.md
+After=network-online.target openvox-gui.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=SERVICE_USER
+Group=SERVICE_GROUP
+
+# The GUI reads the passphrase from INSTALL_DIR/config/backup.conf (mode 0600).
+# That file is not in the archive. Escrow a copy off the host.
+# Create and prune do not need a fresh password. The service user needs an
+# admin token (ovox token generate --user backup --name "Nightly backup" --expires 0).
+EnvironmentFile=-INSTALL_DIR/config/.env
+Environment=OPENVOX_GUI_BACKUP_RESTART=0
+ExecStart=INSTALL_DIR/venv/bin/ovox backup create --json
+ExecStart=INSTALL_DIR/venv/bin/ovox backup prune --keep 5
+
+StandardOutput=journal
+StandardError=journal
+Nice=10
+Restart=no
+
+[Install]
+WantedBy=multi-user.target

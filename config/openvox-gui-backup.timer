@@ -1,0 +1,13 @@
+[Unit]
+Description=Nightly OpenVox GUI backup
+Documentation=file:///opt/openvox-gui/docs/BACKUP.md
+Requires=openvox-gui-backup.service
+
+[Timer]
+OnCalendar=*-*-* 02:15:00
+RandomizedDelaySec=900
+Persistent=true
+Unit=openvox-gui-backup.service
+
+[Install]
+WantedBy=timers.target

@@ -39,7 +39,7 @@ const DEFAULT_ACTIONS: PaletteAction[] = [
   { id: 'hiera', label: 'Hiera Data Files', path: '/data/hiera', keywords: 'yaml data' },
   { id: 'lookup', label: 'Hiera Lookup', path: '/data/lookup', keywords: 'explain' },
   { id: 'config-puppet', label: 'OpenVox Configuration', path: '/config/puppet', keywords: 'puppet.conf hiera' },
-  { id: 'config-app', label: 'Application Configuration', path: '/config/app', keywords: 'settings users ldap' },
+  { id: 'config-app', label: 'Application Configuration', path: '/config/app', keywords: 'settings users ldap backup restore' },
   { id: 'insights-monitor', label: 'Monitoring dashboard', path: '/insights', keywords: 'noc wallboard trends metrics health pane' },
   { id: 'insights-catalog', label: 'Insights catalog', path: '/insights/all', keywords: 'metrics catalog launcher health' },
   { id: 'insights-compliance', label: 'Fleet Compliance', path: '/insights/compliance', keywords: 'metrics health' },
