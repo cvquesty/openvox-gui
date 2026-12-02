@@ -14,7 +14,7 @@ import {
   IconSettings, IconUsers, IconPlus, IconTrash, IconKey, IconShield,
   IconEdit, IconDeviceFloppy, IconX, IconRefresh, IconServer,
   IconPlugConnected, IconTestPipe, IconLock, IconWorld,
-  IconSwitchHorizontal,
+  IconSwitchHorizontal, IconArchive,
 } from '@tabler/icons-react';
 import { useApi } from '../hooks/useApi';
 import { config, users, ldap } from '../services/api';
@@ -23,6 +23,7 @@ import { useAppTheme } from '../hooks/ThemeContext';
 import { StatusBadge } from '../components/StatusBadge';
 import { ConfirmModal } from '../components/ConfirmModal';
 import { ConfigSSLPage } from './ConfigSSL';
+import { BackupSettings } from './BackupSettings';
 
 /* ────────────────────── Types ────────────────────── */
 interface User {
@@ -1644,6 +1645,7 @@ export function ConfigAppPage() {
           <Tabs.Tab value="auth" leftSection={<IconPlugConnected size={16} />}>Auth Settings</Tabs.Tab>
           <Tabs.Tab value="ssl" leftSection={<IconLock size={16} />}>SSL Configuration</Tabs.Tab>
           <Tabs.Tab value="proxy" leftSection={<IconWorld size={16} />}>Proxy Configuration</Tabs.Tab>
+          <Tabs.Tab value="backup" leftSection={<IconArchive size={16} />}>Backup</Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="settings" pt="md"><ApplicationTab onSwitchToServices={() => setActiveTab('services')} /></Tabs.Panel>
         <Tabs.Panel value="cluster" pt="md"><ClusterTab /></Tabs.Panel>
@@ -1652,6 +1654,7 @@ export function ConfigAppPage() {
         <Tabs.Panel value="users" pt="md"><UserManagerTab /></Tabs.Panel>
         <Tabs.Panel value="ssl" pt="md"><ConfigSSLPage /></Tabs.Panel>
         <Tabs.Panel value="proxy" pt="md"><ProxyTab /></Tabs.Panel>
+        <Tabs.Panel value="backup" pt="md"><BackupSettings /></Tabs.Panel>
       </Tabs>
     </Stack>
   );

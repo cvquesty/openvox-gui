@@ -1,0 +1,5 @@
+# OpenVox GUI backup passphrase.
+# chmod 0600 and chown the GUI service user. Escrow a copy off this host.
+# This file is excluded from backup archives, the app database, and logs.
+# One line:
+# passphrase=<placeholder>

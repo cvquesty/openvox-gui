@@ -1816,6 +1816,29 @@ if [ "$CONFIGURE_PKG_REPO" = "true" ]; then
         log_warn "openvox-gui-fleet-health systemd units not found in source tree"
     fi
 
+    # 3c. Nightly encrypted backup. The timer is enabled on install; the
+    # service user still needs config/backup.conf (mode 0600) and an admin token.
+    if [ -f "${SCRIPT_DIR}/config/openvox-gui-backup.service" ] && \
+       [ -f "${SCRIPT_DIR}/config/openvox-gui-backup.timer" ]; then
+        sed "s|INSTALL_DIR|${INSTALL_DIR}|g" "${SCRIPT_DIR}/config/openvox-gui-backup.service" \
+            | sed "s|SERVICE_USER|${SERVICE_USER}|g" \
+            | sed "s|SERVICE_GROUP|${SERVICE_GROUP}|g" \
+            > /etc/systemd/system/openvox-gui-backup.service
+        sed "s|INSTALL_DIR|${INSTALL_DIR}|g" "${SCRIPT_DIR}/config/openvox-gui-backup.timer" \
+            | sed "s|SERVICE_USER|${SERVICE_USER}|g" \
+            | sed "s|SERVICE_GROUP|${SERVICE_GROUP}|g" \
+            > /etc/systemd/system/openvox-gui-backup.timer
+        systemctl daemon-reload
+        log_ok "Installed openvox-gui-backup.{service,timer}"
+        systemctl enable openvox-gui-backup.timer >/dev/null 2>&1 || true
+        systemctl start openvox-gui-backup.timer >/dev/null 2>&1 || true
+        log_ok "Enabled nightly GUI backup timer (02:15)"
+        log_info "  Write ${INSTALL_DIR}/config/backup.conf (mode 0600) and escrow it off the host"
+        log_info "  Disable with: sudo systemctl disable --now openvox-gui-backup.timer"
+    else
+        log_warn "openvox-gui-backup systemd units not found in source tree"
+    fi
+
     # 4. Install the puppetserver static-content mount config so that
     # /packages/* on port 8140 serves directly from ${PKG_REPO_DIR}.
     # Skip cleanly if puppetserver isn't installed locally -- in that
