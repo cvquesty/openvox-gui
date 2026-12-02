@@ -1119,3 +1119,98 @@ export const provisioning = {
   cancel: (id: string) =>
     fetchJSON<ProvisionJob>(`/provisioning/builds/${encodeURIComponent(id)}/cancel`, { method: 'POST' }),
 };
+
+// ─── Backup & restore ───────────────────────────────────────
+
+export interface BackupSummary {
+  id: string;
+  scope: string;
+  mode: string;
+  label: string;
+  created_at: string;
+  created_by: string;
+  hostname: string;
+  gui_version: string;
+  alembic_revision?: string;
+  size: number;
+  format_version?: number;
+}
+
+export interface BackupEntry {
+  path: string;
+  sha256: string;
+  mode: string;
+  owner: string;
+}
+
+export interface BackupManifest extends BackupSummary {
+  entries?: BackupEntry[];
+  estate?: { status?: string; note?: string } | null;
+}
+
+export interface BackupPolicy {
+  retention: number;
+  schedule: string;
+}
+
+export interface BackupPlan {
+  id: string;
+  scope: string;
+  mode: string;
+  gui_version: string;
+  alembic_revision: string;
+  label: string;
+  created_at: string;
+  file_count: number;
+  database: string;
+  hostname: string;
+}
+
+export interface RestorePreview {
+  dry_run: boolean;
+  confirm_token: string;
+  plan: BackupPlan;
+}
+
+export interface RestoreApplied {
+  ok: boolean;
+  id: string;
+  pre_restore_id?: string;
+  restart_scheduled?: boolean;
+  plan?: BackupPlan;
+}
+
+function reauthHeaders(password: string): Record<string, string> {
+  return { 'X-OpenVox-Reauth': password };
+}
+
+export const backups = {
+  list: () => fetchJSON<{ backups: BackupSummary[]; policy: BackupPolicy }>('/v1/backups'),
+  get: (id: string) => fetchJSON<BackupManifest>(`/v1/backups/${encodeURIComponent(id)}`),
+  create: (body: { scope: string; label?: string }) =>
+    fetchJSON<BackupSummary>('/v1/backups', { method: 'POST', body: JSON.stringify(body) }),
+  verify: (id: string) =>
+    fetchJSON<{ ok: boolean; id: string }>(`/v1/backups/${encodeURIComponent(id)}/verify`, { method: 'POST' }),
+  remove: (id: string) =>
+    fetchJSON<{ ok: boolean; id: string }>(`/v1/backups/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  policy: () => fetchJSON<BackupPolicy>('/v1/backups/policy'),
+  savePolicy: (body: BackupPolicy) =>
+    fetchJSON<BackupPolicy>('/v1/backups/policy', { method: 'PUT', body: JSON.stringify(body) }),
+  restore: (id: string, body: { dry_run: boolean; confirm_token?: string }, password: string) =>
+    fetchJSON<RestorePreview | RestoreApplied>(`/v1/backups/${encodeURIComponent(id)}/restore`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+      headers: reauthHeaders(password),
+    }),
+  download: async (id: string, password: string): Promise<Blob> => {
+    const response = await fetch(`${API_BASE}/v1/backups/${encodeURIComponent(id)}/download`, {
+      credentials: 'same-origin',
+      headers: reauthHeaders(password),
+    });
+    if (!response.ok) {
+      const error = await response.text();
+      throw new Error(error || `Download failed (${response.status})`);
+    }
+    return response.blob();
+  },
+};

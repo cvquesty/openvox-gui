@@ -12,13 +12,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- **Backup and restore design doc (`docs/BACKUP.md`).** Merges the approved
-  design from `feature/backup_system` (PR #171): encrypted archive, passphrase
-  in `config/backup.conf`, retention of the last 5, Bolt key and token and TLS
-  keys included, `config/.credentials` excluded. Design only; the backup
-  service, `ovox backup`/`ovox restore` and the Settings | Backup page are not
-  implemented yet. The branch's `3.15.0-a.1` version bump was intentionally
-  not taken because it would lower the version below 3.15.0-beta.2.
+- **Backup and restore.** Admin API `/api/v1/backups`, `ovox backup` /
+  `ovox restore`, and Settings → Backup. Archives are age passphrase
+  `tar.zst` files under `data/backups/system/`. The passphrase lives in
+  `config/backup.conf` (mode 0600) and is excluded from the archive, the app
+  database, and logs. Restore is a dry-run plus confirm token, raises the
+  maintenance flag, takes a pre-restore backup, and refuses a newer schema,
+  the other install mode, unsafe paths, and a bad checksum. Retention
+  defaults to the last 5. `openvox-gui-backup.service` and `.timer` run a
+  nightly create and prune. Tier 2 remote Bolt collection is scaffolded:
+  local role files are included and remote nodes are recorded as not
+  collected. The design in `docs/BACKUP.md` stays the spec. The `3.15.0-a.1`
+  version from that design was not applied.
 
 ## [3.15.0-beta.2] - 2026-12-02
 

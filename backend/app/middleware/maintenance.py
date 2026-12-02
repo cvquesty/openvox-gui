@@ -65,6 +65,11 @@ class MaintenanceMiddleware(BaseHTTPMiddleware):
         if path in MAINTENANCE_ALLOWLIST or path.startswith("/api/maintenance"):
             return await call_next(request)
 
+        # Restore raises the maintenance flag itself. Operators (and a retried
+        # restore) must still reach the backup API while that flag is up.
+        if path.startswith("/api/v1/backups"):
+            return await call_next(request)
+
         # Static asset requests (if any) — let them through so the SPA shell
         # or error pages could still load fonts/icons if desired. In practice
         # Apache serves the full maintenance page before the request reaches

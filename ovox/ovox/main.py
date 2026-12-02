@@ -183,7 +183,7 @@ def status(ctx: typer.Context):
 # Command groups (imported from commands/)
 # ──────────────────────────────────────────────────────────────────────────────
 
-from .commands import nodes, certs, infra, token, maintenance, vm  # noqa: E402
+from .commands import nodes, certs, infra, token, maintenance, vm, backup as backup_cmd  # noqa: E402
 
 cli.add_typer(nodes.app, name="nodes", help="Node inventory, facts, reports, and Puppet runs")
 cli.add_typer(certs.app, name="certs", help="Certificate authority operations (sign, revoke, audit)")
@@ -197,6 +197,8 @@ except Exception:
     pass  # If the infra app doesn't support late addition in this build, the top-level command is still available.
 cli.add_typer(vm.app, name="vm", help="Provisioning: build VMware VMs as OpenVox agents and manage the machines the GUI built")
 cli.add_typer(token.app, name="token", help="Manage long-lived service API tokens (for Bolt, etc.)")
+cli.add_typer(backup_cmd.app, name="backup", help="Encrypted GUI and estate backups (age passphrase archives)")
+cli.command("restore", help="Restore an OpenVox GUI backup (dry-run, then confirm)")(backup_cmd.restore)
 
 
 # ──────────────────────────────────────────────────────────────────────────────
