@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import {
-  Alert, Badge, Button, Card, Group, Loader, NumberInput, PasswordInput, Select,
+  Alert, Box, Button, Card, Group, Loader, NumberInput, PasswordInput, Select,
   Stack, Table, Text, TextInput, Title,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
@@ -25,6 +25,8 @@ const SCOPES = [
 ];
 
 const SCOPE_LABEL: Record<string, string> = { gui: 'GUI', estate: 'Estate' };
+const NOWRAP = { whiteSpace: 'nowrap' } as const;
+const BADGE_MIN = 130;
 
 const SCHEDULES = [
   { value: 'nightly', label: 'Nightly' },
@@ -373,10 +375,10 @@ export function BackupSettings() {
                 <Table.Tr data-testid="backup-row-running">
                   <Table.Td><Text size="md">{formatWhen(pending.startedAt)}</Text></Table.Td>
                   <Table.Td><Text size="md">{pending.label || '—'}</Text></Table.Td>
-                  <Table.Td><Badge variant="light" size="md">{SCOPE_LABEL[pending.scope] || pending.scope}</Badge></Table.Td>
-                  {clustered && <Table.Td><Text size="md" c="dimmed">this console</Text></Table.Td>}
-                  <Table.Td><Text size="md" c="dimmed">—</Text></Table.Td>
-                  <Table.Td><StatusBadge status="running" size="md" /></Table.Td>
+                  <Table.Td style={NOWRAP}><Text size="md">{SCOPE_LABEL[pending.scope] || pending.scope}</Text></Table.Td>
+                  {clustered && <Table.Td style={NOWRAP}><Text size="md" c="dimmed">this console</Text></Table.Td>}
+                  <Table.Td style={NOWRAP}><Text size="md" c="dimmed">—</Text></Table.Td>
+                  <Table.Td><Box miw={BADGE_MIN}><StatusBadge status="running" size="lg" /></Box></Table.Td>
                   <Table.Td />
                 </Table.Tr>
               )}
@@ -392,15 +394,17 @@ export function BackupSettings() {
                 return (
                   <Table.Tr key={`${row.node || ''}/${row.id}`}>
                     <Table.Td>
-                      <Text size="md">{formatWhen(row.created_at)}</Text>
-                      <Text size="sm" c="dimmed">{row.id}</Text>
+                      <Text size="md" style={NOWRAP}>{formatWhen(row.created_at)}</Text>
+                      <Text size="sm" c="dimmed" style={{ wordBreak: 'break-all' }}>{row.id}</Text>
                     </Table.Td>
                     <Table.Td><Text size="md">{row.label || '—'}</Text></Table.Td>
-                    <Table.Td><Badge variant="light" size="md">{SCOPE_LABEL[row.scope] || row.scope}</Badge></Table.Td>
-                    {clustered && <Table.Td><Text size="md">{row.node}</Text></Table.Td>}
-                    <Table.Td><Text size="md">{formatBytes(row.size)}</Text></Table.Td>
+                    <Table.Td style={NOWRAP}><Text size="md">{SCOPE_LABEL[row.scope] || row.scope}</Text></Table.Td>
+                    {clustered && <Table.Td style={NOWRAP}><Text size="md">{row.node}</Text></Table.Td>}
+                    <Table.Td style={NOWRAP}><Text size="md">{formatBytes(row.size)}</Text></Table.Td>
                     <Table.Td>
-                      <StatusBadge status={warnings.length > 0 ? 'warnings' : 'complete'} size="md" />
+                      <Box miw={BADGE_MIN}>
+                        <StatusBadge status={warnings.length > 0 ? 'warnings' : 'complete'} size="lg" />
+                      </Box>
                       {warnings.length > 0 && (
                         <Text size="sm" c="dimmed">{warnings.length} skipped path{warnings.length === 1 ? '' : 's'}</Text>
                       )}
