@@ -11,6 +11,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Backup and restore design doc (`docs/BACKUP.md`).** Merges the approved
+  design from `feature/backup_system` (PR #171): encrypted archive, passphrase
+  in `config/backup.conf`, retention of the last 5, Bolt key and token and TLS
+  keys included, `config/.credentials` excluded. Design only; the backup
+  service, `ovox backup`/`ovox restore` and the Settings | Backup page are not
+  implemented yet. The branch's `3.15.0-a.1` version bump was intentionally
+  not taken because it would lower the version below 3.15.0-beta.2.
+
 ## [3.15.0-beta.2] - 2026-12-02
 
 ### Changed
