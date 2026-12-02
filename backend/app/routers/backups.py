@@ -227,8 +227,15 @@ async def list_backups(request: Request, user: str = Depends(_ADMIN)):
     if not cluster.is_forwarded(request):
         peers = await cluster.list_peers(request)
         clustered = bool(peers)
+        seen = {(row["node"], row["id"]) for row in backups}
         for result in peers:
-            backups.extend(result["backups"])
+            # A console that cannot tell which "consoles" entry it is reaches
+            # itself as a peer; its rows carry the same node name.
+            for row in result["backups"]:
+                key = (row.get("node"), row.get("id"))
+                if key not in seen:
+                    seen.add(key)
+                    backups.append(row)
             nodes.append({
                 "node": result["node"],
                 "self": False,

@@ -102,6 +102,9 @@ class Settings(BaseSettings):
     # VIP poll floor (ms) advertised to the SPA — minimum auto-refresh interval
     # when access_mode=vip. Direct node FQDNs keep their page defaults.
     vip_poll_floor_ms: int = 45000
+    # This console's entry in cluster_config "consoles", when the host name
+    # does not match it (e.g. consoles are listed by a service alias).
+    console_name: Optional[str] = None
     # Hours after which a Failed latest-report is annotated stale
     # (Needs attention). Does not rewrite the badge. 0 = skip. Default 8.
     failed_alert_hours: float = 8.0

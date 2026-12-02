@@ -58,6 +58,9 @@ def _consoles() -> List[str]:
 
 def self_node() -> str:
     """This console's name as listed in ``consoles``, else its FQDN."""
+    override = (settings.console_name or "").strip().lower()
+    if override:
+        return override
     names = _local_names()
     consoles = _consoles()
     for name in names:

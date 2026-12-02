@@ -246,6 +246,23 @@ def test_backup_ids_use_the_fqdn(monkeypatch, hostname, fqdn, token):
     assert backup_mod._ID_RE.match(f"20260102T000000Z-gui-{token}")
 
 
+def test_console_that_reaches_itself_does_not_list_twice(consoles, monkeypatch):
+    created = consoles.clients[CONSOLE_A].post("/api/v1/backups", json={"scope": "gui", "label": "a"}).json()
+    monkeypatch.setattr(cluster, "peer_nodes", lambda: [CONSOLE_A])
+    listed = consoles.clients[CONSOLE_A].get("/api/v1/backups").json()
+    assert [row["id"] for row in listed["backups"]] == [created["id"]]
+
+
+def test_console_name_setting_wins(monkeypatch):
+    monkeypatch.setattr(
+        cluster, "load_cluster_config", lambda: {"deployment_mode": "clustered", "consoles": [CONSOLE_A, CONSOLE_B]}
+    )
+    monkeypatch.setattr(cluster, "_local_names", lambda: ["build-host.internal"])
+    monkeypatch.setattr(settings, "console_name", CONSOLE_B.upper())
+    assert cluster.self_node() == CONSOLE_B
+    assert cluster.peer_nodes() == [CONSOLE_A]
+
+
 def test_self_node_matches_consoles_by_fqdn_or_unique_short_name(monkeypatch):
     monkeypatch.setattr(
         cluster, "load_cluster_config", lambda: {"deployment_mode": "clustered", "consoles": [CONSOLE_A, CONSOLE_B]}

@@ -186,6 +186,10 @@ the `openvox_gui` database. They add `X-OpenVox-Backup-Forwarded`, and a
 console that receives it answers from its own disk only, so a request is
 never forwarded twice. `node` must be one of the configured consoles.
 
+A console finds its own entry in `consoles` by FQDN or a unique short host
+name. If it is listed under another name (a service alias), set
+`OPENVOX_GUI_CONSOLE_NAME=<that entry>` in its `config/.env`.
+
 A single-host install has no peers and behaves as before.
 
 ## CLI
