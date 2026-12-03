@@ -300,6 +300,19 @@ ${SERVICE_USER} ALL=(root) NOPASSWD: /opt/puppetlabs/bin/puppetserver ca import
 ${SERVICE_USER} ALL=(root) NOPASSWD: /usr/local/bin/certbot renew
 ${SERVICE_USER} ALL=(root) NOPASSWD: /usr/bin/ls /etc/letsencrypt/live
 ${SERVICE_USER} ALL=(root) NOPASSWD: /usr/bin/cat /etc/letsencrypt/live/${PUPPET_SERVER_HOST}/fullchain.pem
+
+# Backup and restore of allowlisted root-owned paths
+# Method: one helper. This rule names only the helper path. The helper
+#         checks every path (Let's Encrypt live/archive, openvox units,
+#         Puppet, Bolt, PuppetDB, r10k, and openvox nginx/httpd snippets),
+#         rejects "..", backup.conf, .credentials, and anything else
+#         (shadow, sudoers, /root). File bytes and the backup passphrase
+#         stay on stdin/stdout, never on the command line.
+# Rationale: The service user cannot read root-only TLS keys or write
+#            them back. A general sudo or a free-form shell is not granted.
+#            Hosts without the helper keep the previous skip-with-warning
+#            backup behavior; restore reports a clear error instead.
+${SERVICE_USER} ALL=(root) NOPASSWD: ${INSTALL_DIR}/scripts/backup-root-helper.py
 SUDOEOF
 
 # Perform the three required substitutions on the written template.
