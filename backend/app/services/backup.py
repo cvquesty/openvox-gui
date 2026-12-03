@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import errno
 import fcntl
+import functools
 import json
 import logging
 import os
@@ -919,22 +920,53 @@ class BackupService:
                 continue
             assert_safe_destination(dest)
             target = Path(dest)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            assert_safe_destination(dest)
-            if target.is_symlink():
-                raise BackupVerifyError("archive destination is a symlink: " + dest)
-            tmp_name = "." + target.name + ".ovbk-restore"
-            tmp = target.with_name(tmp_name)
-            if tmp.is_symlink():
-                raise BackupVerifyError("archive destination is a symlink")
-            with open(tmp, "wb") as handle:
-                handle.write(members[name])
-                handle.flush()
-                os.fsync(handle.fileno())
             mode = str(entry.get("mode") or "0644")
-            os.chmod(tmp, int(mode, 8))
-            _chown(tmp, str(entry.get("owner") or ""))
-            os.replace(tmp, target)
+            owner = str(entry.get("owner") or "")
+            try:
+                self._write_restored_file(target, members[name], mode, owner)
+            except OSError as exc:
+                if not (_access_denied(exc) and path_is_allowlisted(target)):
+                    raise
+                if not self._restore_via_helper(target, members[name], mode, owner):
+                    raise BackupError(
+                        "cannot restore "
+                        + dest
+                        + ": permission denied and the backup helper is unavailable"
+                    ) from exc
+
+    def _write_restored_file(self, target: Path, data: bytes, mode: str, owner: str) -> None:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        assert_safe_destination(target.as_posix())
+        if target.is_symlink():
+            raise BackupVerifyError("archive destination is a symlink: " + target.as_posix())
+        tmp_name = "." + target.name + ".ovbk-restore"
+        tmp = target.with_name(tmp_name)
+        if tmp.is_symlink():
+            raise BackupVerifyError("archive destination is a symlink")
+        with open(tmp, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(tmp, int(mode, 8))
+        _chown(tmp, owner)
+        os.replace(tmp, target)
+
+    def _restore_via_helper(self, target: Path, data: bytes, mode: str, owner: str) -> bool:
+        """Write an allowlisted path through ``sudo -n`` when the direct write is denied."""
+        module = _load_helper_mod()
+        if module is None or not path_is_allowlisted(target):
+            return False
+        try:
+            module.validate_mode(mode)
+            module.validate_owner(owner)
+        except module.Denied:
+            logger.warning("backup helper refused mode or owner for %s", target)
+            return False
+        proc = self._run_helper(["write", os.fspath(target), mode, owner], stdin=data)
+        if proc is not None and proc.returncode == 0:
+            logger.info("backup restored via helper path=%s bytes=%s", target, len(data))
+            return True
+        return False
 
     def _restore_database(self, members: Dict[str, bytes]) -> None:
         if "db/openvox_gui.sqlite" in members:
@@ -1251,6 +1283,7 @@ class BackupService:
         found: Dict[str, Tuple[bytes, str, str]],
         walk_root: Optional[Path] = None,
         warnings: Optional[List[str]] = None,
+        helper_depth: int = 0,
     ) -> None:
         if warnings is None:
             warnings = []
@@ -1262,11 +1295,18 @@ class BackupService:
             return
         except OSError as exc:
             if _access_denied(exc):
+                if self._collect_via_helper(path, found, warnings, helper_depth):
+                    return
                 _record_unreadable(path, warnings, exc)
                 return
             raise
         try:
             if path.is_symlink():
+                archived = self._archive_symlink(path)
+                if archived is not None:
+                    data, mode, owner, stored = archived
+                    self._put_file(stored, data, mode, owner, found)
+                    return
                 target = path.resolve()
                 anchor = walk_root or path.parent
                 if anchor not in target.parents and target != anchor:
@@ -1282,6 +1322,8 @@ class BackupService:
                 def _on_walk_error(exc: OSError) -> None:
                     failed = _failed_path(exc, path)
                     if _access_denied(exc):
+                        if self._collect_via_helper(failed, found, warnings, helper_depth):
+                            return
                         _record_unreadable(failed, warnings, exc)
                         return
                     raise exc
@@ -1294,7 +1336,13 @@ class BackupService:
                             kept.append(dirname)
                     dirnames[:] = kept
                     for filename in filenames:
-                        self._add_path(Path(dirpath) / filename, found, walk_root=path, warnings=warnings)
+                        self._add_path(
+                            Path(dirpath) / filename,
+                            found,
+                            walk_root=path,
+                            warnings=warnings,
+                            helper_depth=helper_depth,
+                        )
                 return
             if not path.is_file():
                 return
@@ -1304,10 +1352,122 @@ class BackupService:
             return
         except OSError as exc:
             if _access_denied(exc):
+                if self._collect_via_helper(path, found, warnings, helper_depth):
+                    return
                 _record_unreadable(path, warnings, exc)
                 return
             raise
         self._put_file(path, data, mode, owner, found)
+
+    def _archive_symlink(self, path: Path) -> Optional[Tuple[bytes, str, str, Path]]:
+        """Read a Let's Encrypt live symlink as the archive file it names.
+
+        Returns None when the path is not that kind of link. Permission
+        errors propagate so the caller can fall back to the root helper.
+        """
+        module = _load_helper_mod()
+        if module is None:
+            return None
+        target = module.le_archive_target(os.fspath(path))
+        if not target or not path_is_allowlisted(target):
+            return None
+        stored = Path(target)
+        data = stored.read_bytes()
+        mode, owner = file_mode_owner(stored)
+        return data, mode, owner, stored
+
+    def _collect_via_helper(
+        self,
+        path: Path,
+        found: Dict[str, Tuple[bytes, str, str]],
+        warnings: List[str],
+        depth: int,
+    ) -> bool:
+        """Read an allowlisted path with ``sudo -n``. True when the path is handled.
+
+        A missing helper or a failed ``sudo -n`` returns False so the caller
+        keeps the existing warning. Directory listings are walked one level
+        at a time. Let's Encrypt live symlinks are stored as the archive
+        file the helper resolved.
+        """
+        if depth > 32 or not path_is_allowlisted(path):
+            return False
+        module = _load_helper_mod()
+        if module is None:
+            return False
+        proc = self._run_helper(["read", os.fspath(path)])
+        if proc is None:
+            return False
+        if proc.returncode == module.EXIT_IS_DIR:
+            listed = self._run_helper(["list", os.fspath(path)])
+            if listed is None or listed.returncode != 0:
+                return False
+            try:
+                names = json.loads(listed.stdout.decode("utf-8"))
+            except (UnicodeError, json.JSONDecodeError):
+                logger.warning("backup helper list response is invalid for %s", path)
+                return False
+            if not isinstance(names, list):
+                return False
+            for name in names:
+                if not isinstance(name, str) or name in ("", ".", "..") or "/" in name or "\x00" in name:
+                    continue
+                child = path / name
+                if self._excluded(child):
+                    continue
+                self._add_path(child, found, walk_root=path, warnings=warnings, helper_depth=depth + 1)
+            return True
+        if proc.returncode != 0:
+            return False
+        try:
+            mode, owner, canonical, data = module.parse_read_payload(proc.stdout)
+        except module.Denied:
+            logger.warning("backup helper read response is invalid for %s", path)
+            return False
+        stored = Path(canonical)
+        if not path_is_allowlisted(stored):
+            logger.warning("backup helper returned a path outside the allowlist for %s", path)
+            return False
+        if self._excluded(stored):
+            return True
+        self._put_file(stored, data, mode, owner, found)
+        logger.info("backup read via helper path=%s bytes=%s", canonical, len(data))
+        return True
+
+    def _run_helper(
+        self, args: List[str], stdin: Optional[bytes] = None
+    ) -> Optional[subprocess.CompletedProcess]:
+        """Run the root helper. None when it is not installed or sudo cannot start.
+
+        ``stdin`` is the file body for ``write``. It is never placed on the
+        command line and never logged.
+        """
+        helper = backup_helper_path(self.install_root)
+        if helper.is_symlink() or not helper.is_file():
+            logger.warning("backup helper is not installed at %s", helper)
+            return None
+        command = ["sudo", "-n", os.fspath(helper), *args]
+        try:
+            proc = subprocess.run(
+                command,
+                input=stdin,
+                capture_output=True,
+                check=False,
+                timeout=30,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            logger.warning("backup helper unavailable (%s)", type(exc).__name__)
+            return None
+        module = _load_helper_mod()
+        directory = module is not None and args[:1] == ["read"] and proc.returncode == module.EXIT_IS_DIR
+        if proc.returncode != 0 and not directory:
+            logger.warning(
+                "backup helper status %s for %s: %s",
+                proc.returncode,
+                args[0] if args else "",
+                _helper_stderr(proc.stderr),
+            )
+        return proc
 
     def _put_file(self, path: Path, data: bytes, mode: str, owner: str, found: Dict[str, Tuple[bytes, str, str]]) -> None:
         logical = path.as_posix()
@@ -1505,3 +1665,44 @@ def _chown(path: Path, owner: str) -> None:
         os.chown(path, uid, gid)
     except (ImportError, KeyError, OSError, PermissionError):
         return
+
+
+@functools.lru_cache(maxsize=1)
+def _load_helper_mod():
+    """Load the stdlib helper. None when this checkout has no script."""
+    import importlib.util
+
+    path = Path(__file__).resolve().parents[3] / "scripts" / "backup-root-helper.py"
+    if not path.is_file() or path.is_symlink():
+        return None
+    spec = importlib.util.spec_from_file_location("openvox_backup_root_helper", path)
+    if spec is None or spec.loader is None:
+        return None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def path_is_allowlisted(path: os.PathLike) -> bool:
+    """True for paths the root helper is allowed to read or write."""
+    module = _load_helper_mod()
+    if module is None:
+        return False
+    return bool(module.is_allowlisted(os.fspath(path)))
+
+
+def backup_helper_path(install_root: Path) -> Path:
+    """Helper invoked with ``sudo -n``. ``OPENVOX_GUI_BACKUP_HELPER`` overrides it."""
+    override = os.environ.get("OPENVOX_GUI_BACKUP_HELPER", "").strip()
+    if override:
+        return Path(override)
+    return Path(install_root) / "scripts" / "backup-root-helper.py"
+
+
+def _helper_stderr(blob: bytes) -> str:
+    """First stderr line, with credential-shaped text removed. Never the file body."""
+    text = (blob or b"").decode("utf-8", "replace").splitlines()
+    line = text[0] if text else ""
+    line = _CRED_URL_RE.sub(r"\1<redacted>@", line)
+    line = _PASSWORD_KV_RE.sub(r"\1<redacted>", line)
+    return line[:200]

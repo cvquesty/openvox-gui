@@ -65,12 +65,25 @@ files/<absolute path mirrored>...
 (`gui`|`estate`), mode (`single`|`clustered`), hostname, created_at (UTC),
 created_by, label, a sha256 + mode + owner for every entry, and `warnings`.
 
-A path that exists but cannot be read (permission denied on a systemd unit
-or a Bolt file) is skipped. The backup still succeeds. Each skipped path is
-listed in `warnings` on the manifest and on the create result. Install and
-update set OpenVox unit files to mode 0644 and add the GUI service user to
-the `bolt` group when that group exists, so those paths are readable after
-the next deploy and service restart.
+A path that exists but cannot be read is still a successful backup. Install
+and update set OpenVox unit files to mode 0644 and add the GUI service user
+to the `bolt` group when that group exists, so those paths are readable
+after the next deploy and service restart.
+
+Root-only allowlisted paths are read through
+`scripts/backup-root-helper.py` (`sudo -n`, mode `0750`, `root:root`). The
+allowlist is the Tier 1/2 trees: Let's Encrypt `live/` and `archive/`,
+`/etc/puppetlabs/{bolt,puppet,puppetserver,puppetdb,r10k}/`,
+`/etc/systemd/system/openvox*`, and `openvox*` files in nginx/httpd
+`conf.d`. A `live/<host>/` symlink is followed only when it points at a
+regular file in `archive/<host>/`, and the archive stores that file (not
+the symlink) so restore does not replace the symlink. The helper rejects
+`..`, `backup.conf`, `.credentials`, and every other path. File bytes and
+the backup passphrase stay on stdin/stdout. If the helper is not installed
+or `sudo -n` fails, the path is skipped and listed in `warnings` on the
+manifest and on the create result. Restore uses the same helper when a
+direct write is denied; if the helper is unavailable, restore stops with
+`BackupError` and does not write that path.
 
 ## Tier 1 inventory (GUI)
 
@@ -85,7 +98,7 @@ Paths from `install.sh` and `backend/app/config.py` on `main`.
 | `/opt/openvox-gui/data/reports/`, `data/host_metrics/` | App data |
 | systemd: `openvox-gui.service`, fleet-health and repo-sync `.service`/`.timer` | Plus `openvox-pkgs-webserver.conf` |
 | `/etc/puppetlabs/bolt/` | `inventory.yaml`, `bolt-project.yaml`, `openvox-gui-estate.yaml`, `modules/openvox_enc`, `id_bolt`, `.bolt_token` |
-| GUI TLS cert/key | `ssl_cert_path`/`ssl_key_path` from `.env`; `/etc/letsencrypt/live/<host>` if LE |
+| GUI TLS cert/key | `ssl_cert_path`/`ssl_key_path` from `.env`; `/etc/letsencrypt/live/<host>` symlinks are stored as the `archive/<host>` files they point at |
 | Puppet client cert/key | `/etc/puppetlabs/puppet/ssl/{certs,private_keys}/localhost.pem` (default) |
 
 **Excluded:** `config/backup.conf` (passphrase), `config/.credentials`, the package

@@ -7,6 +7,7 @@ real online backup API.
 """
 from __future__ import annotations
 
+import errno
 import io
 import json
 import logging
@@ -768,3 +769,313 @@ def test_age_cli_can_decrypt_when_present(tree):
         if slave >= 0:
             os.close(slave)
         os.close(master)
+
+
+_REPO_HELPER = Path(__file__).resolve().parents[2] / "scripts" / "backup-root-helper.py"
+_LIVE_KEY = "/etc/letsencrypt/live/host.example/privkey.pem"
+_ARCHIVE_KEY = "/etc/letsencrypt/archive/host.example/privkey1.pem"
+
+
+def _enable_helper(monkeypatch):
+    monkeypatch.setenv("OPENVOX_GUI_BACKUP_HELPER", str(_REPO_HELPER))
+
+
+def _sudo_calls(monkeypatch, handler):
+    real = backup_mod.subprocess.run
+    calls = []
+
+    def spy(cmd, input=None, **kwargs):
+        if isinstance(cmd, (list, tuple)) and cmd and cmd[0] == "sudo":
+            recorded = list(cmd)
+            calls.append((recorded, input))
+            return handler(recorded, input)
+        return real(cmd, input=input, **kwargs)
+
+    monkeypatch.setattr(backup_mod.subprocess, "run", spy)
+    return calls
+
+
+def _deny_stat(monkeypatch, blocked: str):
+    real = Path.stat
+
+    def stat_proxy(self, *, follow_symlinks=True):
+        if os.fspath(self) == blocked:
+            raise PermissionError(errno.EACCES, "Permission denied", blocked)
+        return real(self, follow_symlinks=follow_symlinks)
+
+    monkeypatch.setattr(Path, "stat", stat_proxy)
+
+
+def _members(tree, backup_id):
+    blob = tree.svc.archive_path(backup_id).read_bytes()
+    return unpack_tar_zst(age_decrypt(blob, tree.passphrase)), blob
+
+
+def test_permission_error_reads_allowlisted_path_via_sudo(tree, monkeypatch, caplog):
+    """An unreadable Let's Encrypt live symlink is stored as the archive file."""
+    body = b"not-a-real-key\n"
+    _enable_helper(monkeypatch)
+    _deny_stat(monkeypatch, _LIVE_KEY)
+    monkeypatch.setattr(settings, "ssl_key_path", _LIVE_KEY)
+    caplog.set_level(logging.DEBUG)
+
+    def handler(cmd, stdin):
+        assert cmd[:3] == ["sudo", "-n", str(_REPO_HELPER)]
+        joined = "\n".join(cmd)
+        assert body.decode() not in joined
+        assert tree.passphrase not in joined
+        assert stdin in (None, b"")
+        if len(cmd) >= 5 and cmd[3] == "read" and cmd[4] == _LIVE_KEY:
+            header = f"OVBK1\t0600\troot:root\t{_ARCHIVE_KEY}\n".encode()
+            return subprocess.CompletedProcess(cmd, 0, stdout=header + body, stderr=b"")
+        return subprocess.CompletedProcess(cmd, 1, stdout=b"", stderr=b"backup-root-helper: not found\n")
+
+    calls = _sudo_calls(monkeypatch, handler)
+    created = tree.svc.create(scope="gui", label="le", created_by="admin")
+    manifest = tree.svc.show(created["id"])
+    paths = [entry["path"] for entry in manifest["entries"]]
+    assert "files" + _ARCHIVE_KEY in paths
+    assert "files" + _LIVE_KEY not in paths
+    members, _blob = _members(tree, created["id"])
+    assert members["files" + _ARCHIVE_KEY] == body
+    assert not any(_LIVE_KEY in item for item in manifest["warnings"])
+    assert body.decode() not in caplog.text
+    assert tree.passphrase not in caplog.text
+    assert any(cmd[3] == "read" and cmd[4] == _LIVE_KEY for cmd, _stdin in calls)
+
+
+def test_hostile_helper_path_is_not_stored(tree, monkeypatch, caplog):
+    marker = b"shadow-body-marker\n"
+    _enable_helper(monkeypatch)
+    _deny_stat(monkeypatch, _LIVE_KEY)
+    monkeypatch.setattr(settings, "ssl_key_path", _LIVE_KEY)
+    caplog.set_level(logging.DEBUG)
+
+    def handler(cmd, _stdin):
+        if len(cmd) >= 5 and cmd[4] == _LIVE_KEY:
+            header = b"OVBK1\t0600\troot:root\t/etc/shadow\n"
+            return subprocess.CompletedProcess(cmd, 0, stdout=header + marker, stderr=b"")
+        return subprocess.CompletedProcess(cmd, 1, stdout=b"", stderr=b"no\n")
+
+    _sudo_calls(monkeypatch, handler)
+    created = tree.svc.create(scope="gui", label="hostile", created_by="admin")
+    manifest = tree.svc.show(created["id"])
+    paths = [entry["path"] for entry in manifest["entries"]]
+    assert "files/etc/shadow" not in paths
+    assert any(_LIVE_KEY in item and "PermissionError" in item for item in manifest["warnings"])
+    _members_map, blob = _members(tree, created["id"])
+    assert marker not in blob
+    assert marker.decode() not in caplog.text
+
+
+def test_missing_helper_warns_and_does_not_sudo(tree, monkeypatch):
+    monkeypatch.delenv("OPENVOX_GUI_BACKUP_HELPER", raising=False)
+    _deny_stat(monkeypatch, _LIVE_KEY)
+    monkeypatch.setattr(settings, "ssl_key_path", _LIVE_KEY)
+    calls = _sudo_calls(monkeypatch, lambda cmd, stdin: subprocess.CompletedProcess(cmd, 0))
+    created = tree.svc.create(scope="gui", label="no-helper", created_by="admin")
+    manifest = tree.svc.show(created["id"])
+    paths = [entry["path"] for entry in manifest["entries"]]
+    assert "files" + _LIVE_KEY not in paths
+    assert "files" + _ARCHIVE_KEY not in paths
+    assert any(_LIVE_KEY in item and "PermissionError" in item for item in manifest["warnings"])
+    assert calls == []
+
+
+def test_sudo_failure_warns(tree, monkeypatch):
+    _enable_helper(monkeypatch)
+    _deny_stat(monkeypatch, _LIVE_KEY)
+    monkeypatch.setattr(settings, "ssl_key_path", _LIVE_KEY)
+
+    def handler(cmd, _stdin):
+        return subprocess.CompletedProcess(cmd, 1, stdout=b"", stderr=b"sudo: a password is required\n")
+
+    _sudo_calls(monkeypatch, handler)
+    created = tree.svc.create(scope="gui", label="sudo-no", created_by="admin")
+    manifest = tree.svc.show(created["id"])
+    assert any(_LIVE_KEY in item and "PermissionError" in item for item in manifest["warnings"])
+    assert "files" + _ARCHIVE_KEY not in [entry["path"] for entry in manifest["entries"]]
+
+
+def test_directory_listing_permission_uses_helper(tree, monkeypatch, tmp_path):
+    secret_dir = tmp_path / "openvox-dropin"
+    secret_dir.mkdir()
+    (secret_dir / "unit.conf").write_text("unit-body\n")
+    _enable_helper(monkeypatch)
+    original = backup_mod.path_is_allowlisted
+
+    def allow(path):
+        text = os.fspath(path)
+        if text == os.fspath(secret_dir) or text.startswith(os.fspath(secret_dir) + os.sep):
+            return True
+        return original(path)
+
+    monkeypatch.setattr(backup_mod, "path_is_allowlisted", allow)
+    real_paths = tree.svc._gui_paths
+    monkeypatch.setattr(tree.svc, "_gui_paths", lambda: real_paths() + [secret_dir])
+    real_scandir = os.scandir
+
+    def flaky(path, *args, **kwargs):
+        if not isinstance(path, int) and os.fspath(path) == os.fspath(secret_dir):
+            raise PermissionError(errno.EACCES, "Permission denied", os.fspath(secret_dir))
+        return real_scandir(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "scandir", flaky)
+    module = backup_mod._load_helper_mod()
+
+    def handler(cmd, _stdin):
+        if len(cmd) >= 5 and cmd[4] == os.fspath(secret_dir) and cmd[3] == "read":
+            return subprocess.CompletedProcess(
+                cmd, module.EXIT_IS_DIR, stdout=b"", stderr=b"backup-root-helper: path is a directory\n"
+            )
+        if len(cmd) >= 5 and cmd[4] == os.fspath(secret_dir) and cmd[3] == "list":
+            return subprocess.CompletedProcess(cmd, 0, stdout=b'["unit.conf"]\n', stderr=b"")
+        return subprocess.CompletedProcess(cmd, 1, stdout=b"", stderr=b"no\n")
+
+    calls = _sudo_calls(monkeypatch, handler)
+    created = tree.svc.create(scope="gui", label="dir", created_by="admin")
+    members, _blob = _members(tree, created["id"])
+    member = "files" + secret_dir.as_posix() + "/unit.conf"
+    assert members[member] == b"unit-body\n"
+    assert any(cmd[3] == "list" for cmd, _stdin in calls)
+
+
+def test_readable_le_symlink_is_stored_without_sudo(tree, monkeypatch, tmp_path):
+    archive = tmp_path / "privkey1.pem"
+    archive.write_bytes(b"not-a-real-key\n")
+    link = tmp_path / "privkey.pem"
+    link.symlink_to(archive)
+    monkeypatch.delenv("OPENVOX_GUI_BACKUP_HELPER", raising=False)
+    module = backup_mod._load_helper_mod()
+    real_target = module.le_archive_target
+
+    def fake(path, root=Path("/")):
+        if os.fspath(path) == os.fspath(link):
+            return os.fspath(archive)
+        return real_target(path, root)
+
+    monkeypatch.setattr(module, "le_archive_target", fake)
+    original = backup_mod.path_is_allowlisted
+
+    def allow(path):
+        if os.fspath(path) == os.fspath(archive):
+            return True
+        return original(path)
+
+    monkeypatch.setattr(backup_mod, "path_is_allowlisted", allow)
+    monkeypatch.setattr(settings, "ssl_key_path", str(link))
+    calls = _sudo_calls(monkeypatch, lambda cmd, stdin: subprocess.CompletedProcess(cmd, 1))
+    created = tree.svc.create(scope="gui", label="readable-le", created_by="admin")
+    members, _blob = _members(tree, created["id"])
+    assert members["files" + archive.as_posix()] == b"not-a-real-key\n"
+    assert "files" + link.as_posix() not in members
+    assert calls == []
+
+
+def test_unreadable_install_file_does_not_sudo(tree, monkeypatch):
+    monkeypatch.delenv("OPENVOX_GUI_BACKUP_HELPER", raising=False)
+    blocked = tree.root / "config" / "openvox-gui.service"
+    _deny_stat(monkeypatch, os.fspath(blocked))
+    calls = _sudo_calls(monkeypatch, lambda cmd, stdin: subprocess.CompletedProcess(cmd, 0))
+    created = tree.svc.create(scope="gui", label="local-mode", created_by="admin")
+    manifest = tree.svc.show(created["id"])
+    assert any(str(blocked) in item and "PermissionError" in item for item in manifest["warnings"])
+    assert not any(path.endswith("openvox-gui.service") for path in (entry["path"] for entry in manifest["entries"]))
+    assert calls == []
+
+
+def test_restore_permission_error_uses_helper(tree, monkeypatch, tmp_path):
+    dest = tmp_path / "etc" / "puppetlabs" / "bolt" / "inventory.yaml"
+    dest.parent.mkdir(parents=True)
+    body = b"groups: {}\n"
+    _enable_helper(monkeypatch)
+    monkeypatch.setattr(backup_mod, "path_is_allowlisted", lambda _path: True)
+
+    def deny_direct(self, target, data, mode, owner):
+        raise PermissionError(errno.EACCES, "Permission denied", str(target))
+
+    monkeypatch.setattr(BackupService, "_write_restored_file", deny_direct)
+
+    def handler(cmd, stdin):
+        assert stdin == body
+        joined = "\n".join(cmd)
+        assert body.decode() not in joined
+        assert tree.passphrase not in joined
+        assert cmd[:3] == ["sudo", "-n", str(_REPO_HELPER)]
+        assert cmd[3] == "write"
+        assert cmd[4] == dest.as_posix()
+        assert cmd[5] == "0640"
+        assert cmd[6] == "root:bolt"
+        dest.write_bytes(stdin)
+        os.chmod(dest, 0o640)
+        return subprocess.CompletedProcess(cmd, 0, stdout=b"", stderr=b"")
+
+    calls = _sudo_calls(monkeypatch, handler)
+    member = "files" + dest.as_posix()
+    tree.svc._apply_files(
+        {"entries": [{"path": member, "mode": "0640", "owner": "root:bolt"}]},
+        {member: body},
+    )
+    assert dest.read_bytes() == body
+    assert stat.S_IMODE(dest.stat().st_mode) == 0o640
+    assert calls
+
+
+def test_restore_without_helper_raises_backup_error(tree, monkeypatch, tmp_path):
+    dest = tmp_path / "etc" / "systemd" / "system" / "openvox-gui.service"
+    dest.parent.mkdir(parents=True)
+    body = b"[Service]\nExecStart=/bin/true\n"
+    monkeypatch.delenv("OPENVOX_GUI_BACKUP_HELPER", raising=False)
+    monkeypatch.setattr(backup_mod, "path_is_allowlisted", lambda _path: True)
+
+    def deny_direct(self, target, data, mode, owner):
+        raise PermissionError(errno.EACCES, "Permission denied", str(target))
+
+    monkeypatch.setattr(BackupService, "_write_restored_file", deny_direct)
+    member = "files" + dest.as_posix()
+    with pytest.raises(BackupError, match="backup helper is unavailable") as caught:
+        tree.svc._apply_files(
+            {"entries": [{"path": member, "mode": "0644", "owner": "root:root"}]},
+            {member: body},
+        )
+    assert not dest.exists()
+    assert body.decode() not in str(caught.value)
+    assert tree.passphrase not in str(caught.value)
+
+
+def test_restore_sudo_failure_raises_backup_error(tree, monkeypatch, tmp_path):
+    dest = tmp_path / "etc" / "puppetlabs" / "puppet" / "puppet.conf"
+    dest.parent.mkdir(parents=True)
+    body = b"server = example\n"
+    _enable_helper(monkeypatch)
+    monkeypatch.setattr(backup_mod, "path_is_allowlisted", lambda _path: True)
+
+    def deny_direct(self, target, data, mode, owner):
+        raise PermissionError(errno.EACCES, "Permission denied", str(target))
+
+    monkeypatch.setattr(BackupService, "_write_restored_file", deny_direct)
+
+    def handler(cmd, _stdin):
+        return subprocess.CompletedProcess(cmd, 1, stdout=b"", stderr=b"sudo: a password is required\n")
+
+    _sudo_calls(monkeypatch, handler)
+    member = "files" + dest.as_posix()
+    with pytest.raises(BackupError, match="backup helper is unavailable"):
+        tree.svc._apply_files(
+            {"entries": [{"path": member, "mode": "0644", "owner": "root:root"}]},
+            {member: body},
+        )
+    assert not dest.exists()
+
+
+def test_restore_of_writable_file_does_not_sudo(tree, monkeypatch):
+    monkeypatch.delenv("OPENVOX_GUI_BACKUP_HELPER", raising=False)
+    body = b"OPENVOX_GUI_SECRET_KEY=restored\n"
+    calls = _sudo_calls(monkeypatch, lambda cmd, stdin: subprocess.CompletedProcess(cmd, 0))
+    member = "files" + tree.env.as_posix()
+    tree.svc._apply_files(
+        {"entries": [{"path": member, "mode": "0600", "owner": "0:0"}]},
+        {member: body},
+    )
+    assert tree.env.read_bytes() == body
+    assert calls == []
