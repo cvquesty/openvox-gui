@@ -253,6 +253,83 @@ def test_cli_usage(capsys):
     assert helper.main(["nope", "/etc/puppetlabs/bolt/inventory.yaml"]) == helper.EXIT_USAGE
 
 
+def _accepts(fn, value, denied) -> bool:
+    try:
+        fn(value)
+    except denied:
+        return False
+    return True
+
+
+def test_service_allowlist_matches_the_helper(tmp_path):
+    """The in-process allowlist and the root helper accept the same paths."""
+    from app.services import backup_allowlist as service
+
+    assert service.EXIT_IS_DIR == helper.EXIT_IS_DIR
+    samples = (
+        "/etc/letsencrypt/live/host.example/fullchain.pem",
+        "/etc/letsencrypt/archive/host.example/privkey1.pem",
+        "/etc/letsencrypt/live",
+        "/etc/letsencrypt/archive",
+        "/etc/puppetlabs/bolt/inventory.yaml",
+        "/etc/puppetlabs/bolt/id_bolt",
+        "/etc/puppetlabs/puppet/puppet.conf",
+        "/etc/puppetlabs/puppet/ssl/private_keys/localhost.pem",
+        "/etc/puppetlabs/puppetserver/ca/ca_key.pem",
+        "/etc/puppetlabs/puppetserver/conf.d/webserver.conf",
+        "/etc/puppetlabs/puppetdb/conf.d/database.ini",
+        "/etc/puppetlabs/r10k/r10k.yaml",
+        "/etc/systemd/system/openvox-gui.service",
+        "/etc/systemd/system/openvox-gui.service.d/override.conf",
+        "/etc/nginx/conf.d/openvox-gui.conf",
+        "/etc/httpd/conf.d/openvox.conf",
+        "/etc/shadow",
+        "/etc/gshadow",
+        "/etc/sudoers",
+        "/etc/sudoers.d/openvox-gui-users",
+        "/root/.ssh/id_rsa",
+        "/root",
+        "/etc/systemd/system/puppet.service",
+        "/etc/nginx/conf.d/default.conf",
+        "/etc/nginx/nginx.conf",
+        "/etc/puppetlabs/code/environments/production",
+        "/opt/openvox-gui/config/.env",
+        "/etc/puppetlabs/bolt/backup.conf",
+        "/etc/puppetlabs/puppet/.credentials",
+        "/etc/letsencrypt/live/../../etc/shadow",
+        "etc/letsencrypt/live/host.example/cert.pem",
+        "/etc/letsencrypt/accounts/host/key",
+        "/etc/letsencrypt/live/host.example/../../archive/host.example/privkey1.pem",
+    )
+    for path in samples:
+        assert service.is_allowlisted(path) is helper.is_allowlisted(path), path
+
+    for mode in ("0600", "0640", "0644", "0755", "644", "0o600", "", "1600"):
+        service_ok = _accepts(service.validate_mode, mode, service.Denied)
+        helper_ok = _accepts(helper.validate_mode, mode, helper.Denied)
+        assert service_ok is helper_ok, mode
+    for owner in ("root:root", "puppet:bolt", "0:0", "root", "not a user", ""):
+        assert _accepts(service.validate_owner, owner, service.Denied) is _accepts(
+            helper.validate_owner, owner, helper.Denied
+        ), owner
+
+    good = b"OVBK1\t0600\troot:root\t/etc/letsencrypt/archive/host.example/privkey1.pem\nnot-a-real-key\n"
+    assert service.parse_read_payload(good) == helper.parse_read_payload(good)
+    hostile = b"OVBK1\t0600\troot:root\t/etc/shadow\nshadow-body-marker\n"
+    assert _accepts(service.parse_read_payload, hostile, service.Denied) is False
+    assert _accepts(helper.parse_read_payload, hostile, helper.Denied) is False
+
+    archive = tmp_path / "etc" / "letsencrypt" / "archive" / "host.example"
+    live = tmp_path / "etc" / "letsencrypt" / "live" / "host.example"
+    archive.mkdir(parents=True)
+    live.mkdir(parents=True)
+    key = archive / "privkey1.pem"
+    key.write_bytes(b"not-a-real-key\n")
+    link = "/etc/letsencrypt/live/host.example/privkey.pem"
+    (live / "privkey.pem").symlink_to("../../archive/host.example/privkey1.pem")
+    assert service.le_archive_target(link, root=tmp_path) == helper.le_archive_target(link, root=tmp_path)
+
+
 def test_parse_read_payload_rejects_paths_outside_the_allowlist():
     payload = b"OVBK1\t0600\troot:root\t/etc/shadow\nshadow-body-marker\n"
     with pytest.raises(helper.Denied):

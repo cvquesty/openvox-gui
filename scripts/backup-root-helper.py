@@ -14,6 +14,11 @@ When this process is root it refuses to run unless the helper file itself
 is root-owned, not a symlink, and not writable or accessible by other
 users. ``sudo`` resets the environment, so a caller cannot point the
 allowlist at another tree.
+
+The GUI process cannot read this file. It checks paths with
+``backend/app/services/backup_allowlist.py`` and does not import this
+script. This program still enforces the allowlist on every invocation.
+Keep the two copies in lockstep.
 """
 from __future__ import annotations
 

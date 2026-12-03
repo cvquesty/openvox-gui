@@ -31,6 +31,7 @@ from fastapi.testclient import TestClient
 from app.config import settings
 from app.routers import backups as backups_router
 from app.services import backup as backup_mod
+from app.services import backup_allowlist
 from app.services.backup import BackupService
 from app.services.backup_format import (
     BackupCompatibilityError,
@@ -921,12 +922,11 @@ def test_directory_listing_permission_uses_helper(tree, monkeypatch, tmp_path):
         return real_scandir(path, *args, **kwargs)
 
     monkeypatch.setattr(os, "scandir", flaky)
-    module = backup_mod._load_helper_mod()
 
     def handler(cmd, _stdin):
         if len(cmd) >= 5 and cmd[4] == os.fspath(secret_dir) and cmd[3] == "read":
             return subprocess.CompletedProcess(
-                cmd, module.EXIT_IS_DIR, stdout=b"", stderr=b"backup-root-helper: path is a directory\n"
+                cmd, backup_allowlist.EXIT_IS_DIR, stdout=b"", stderr=b"backup-root-helper: path is a directory\n"
             )
         if len(cmd) >= 5 and cmd[4] == os.fspath(secret_dir) and cmd[3] == "list":
             return subprocess.CompletedProcess(cmd, 0, stdout=b'["unit.conf"]\n', stderr=b"")
@@ -946,15 +946,14 @@ def test_readable_le_symlink_is_stored_without_sudo(tree, monkeypatch, tmp_path)
     link = tmp_path / "privkey.pem"
     link.symlink_to(archive)
     monkeypatch.delenv("OPENVOX_GUI_BACKUP_HELPER", raising=False)
-    module = backup_mod._load_helper_mod()
-    real_target = module.le_archive_target
+    real_target = backup_allowlist.le_archive_target
 
     def fake(path, root=Path("/")):
         if os.fspath(path) == os.fspath(link):
             return os.fspath(archive)
         return real_target(path, root)
 
-    monkeypatch.setattr(module, "le_archive_target", fake)
+    monkeypatch.setattr(backup_allowlist, "le_archive_target", fake)
     original = backup_mod.path_is_allowlisted
 
     def allow(path):
@@ -970,6 +969,93 @@ def test_readable_le_symlink_is_stored_without_sudo(tree, monkeypatch, tmp_path)
     assert members["files" + archive.as_posix()] == b"not-a-real-key\n"
     assert "files" + link.as_posix() not in members
     assert calls == []
+
+
+def test_unreadable_helper_script_still_allowlists_and_uses_sudo(tree, monkeypatch, caplog):
+    """The 0750 helper is unreadable, and backup still calls it with sudo -n.
+
+    ``path_is_allowlisted`` used to import ``scripts/backup-root-helper.py``.
+    That open raises PermissionError for the service user. The allowlist
+    check and the sudo invocation must both succeed while the open fails.
+    """
+    import _io
+    import builtins
+    import io
+
+    body = b"not-a-real-key\n"
+    helper = _REPO_HELPER
+    previous = stat.S_IMODE(helper.stat().st_mode)
+    os.chmod(helper, 0)
+    real_open_code = _io.open_code
+    real_io_open = io.open
+    real_builtin_open = builtins.open
+
+    def _blocked(file) -> bool:
+        try:
+            text = os.fspath(file)
+        except TypeError:
+            return False
+        return os.path.basename(text) == helper.name
+
+    def guarded_open_code(path):
+        if _blocked(path):
+            raise PermissionError(errno.EACCES, "Permission denied", os.fspath(path))
+        return real_open_code(path)
+
+    def guarded_io_open(file, *args, **kwargs):
+        if _blocked(file):
+            raise PermissionError(errno.EACCES, "Permission denied", os.fspath(file))
+        return real_io_open(file, *args, **kwargs)
+
+    def guarded_builtin_open(file, *args, **kwargs):
+        if _blocked(file):
+            raise PermissionError(errno.EACCES, "Permission denied", os.fspath(file))
+        return real_builtin_open(file, *args, **kwargs)
+
+    monkeypatch.setattr(_io, "open_code", guarded_open_code)
+    monkeypatch.setattr(io, "open", guarded_io_open)
+    monkeypatch.setattr(builtins, "open", guarded_builtin_open)
+    try:
+        with pytest.raises(PermissionError):
+            helper.read_bytes()
+        assert stat.S_IMODE(helper.stat().st_mode) == 0
+        assert backup_mod.path_is_allowlisted(_LIVE_KEY)
+        assert backup_mod.path_is_allowlisted(_ARCHIVE_KEY)
+        assert not backup_mod.path_is_allowlisted("/etc/shadow")
+        assert not backup_mod.path_is_allowlisted("/etc/sudoers")
+        assert not backup_mod.path_is_allowlisted("/root/.ssh/id_rsa")
+
+        _enable_helper(monkeypatch)
+        _deny_stat(monkeypatch, _LIVE_KEY)
+        monkeypatch.setattr(settings, "ssl_key_path", _LIVE_KEY)
+        caplog.set_level(logging.DEBUG)
+
+        def handler(cmd, stdin):
+            assert cmd[:3] == ["sudo", "-n", str(helper)]
+            assert stat.S_IMODE(Path(cmd[2]).stat().st_mode) == 0
+            joined = "\n".join(cmd)
+            assert body.decode() not in joined
+            assert tree.passphrase not in joined
+            assert stdin in (None, b"")
+            if len(cmd) >= 5 and cmd[3] == "read" and cmd[4] == _LIVE_KEY:
+                header = f"OVBK1\t0600\troot:root\t{_ARCHIVE_KEY}\n".encode()
+                return subprocess.CompletedProcess(cmd, 0, stdout=header + body, stderr=b"")
+            return subprocess.CompletedProcess(cmd, 1, stdout=b"", stderr=b"backup-root-helper: not found\n")
+
+        calls = _sudo_calls(monkeypatch, handler)
+        created = tree.svc.create(scope="gui", label="unreadable-helper", created_by="admin")
+        manifest = tree.svc.show(created["id"])
+        paths = [entry["path"] for entry in manifest["entries"]]
+        assert "files" + _ARCHIVE_KEY in paths
+        assert "files" + _LIVE_KEY not in paths
+        members, _blob = _members(tree, created["id"])
+        assert members["files" + _ARCHIVE_KEY] == body
+        assert not any(_LIVE_KEY in item for item in manifest["warnings"])
+        assert body.decode() not in caplog.text
+        assert tree.passphrase not in caplog.text
+        assert any(cmd[3] == "read" and cmd[4] == _LIVE_KEY for cmd, _stdin in calls)
+    finally:
+        os.chmod(helper, previous)
 
 
 def test_unreadable_install_file_does_not_sudo(tree, monkeypatch):

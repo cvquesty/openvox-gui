@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import errno
 import fcntl
-import functools
 import json
 import logging
 import os
@@ -35,6 +34,7 @@ except ImportError:  # the offline ovox path can run without the GUI venv extras
     psycopg2 = None
 
 from .. import __version__
+from . import backup_allowlist
 from .backup_format import (
     FORMAT_VERSION,
     BackupCompatibilityError,
@@ -953,13 +953,12 @@ class BackupService:
 
     def _restore_via_helper(self, target: Path, data: bytes, mode: str, owner: str) -> bool:
         """Write an allowlisted path through ``sudo -n`` when the direct write is denied."""
-        module = _load_helper_mod()
-        if module is None or not path_is_allowlisted(target):
+        if not path_is_allowlisted(target):
             return False
         try:
-            module.validate_mode(mode)
-            module.validate_owner(owner)
-        except module.Denied:
+            backup_allowlist.validate_mode(mode)
+            backup_allowlist.validate_owner(owner)
+        except backup_allowlist.Denied:
             logger.warning("backup helper refused mode or owner for %s", target)
             return False
         proc = self._run_helper(["write", os.fspath(target), mode, owner], stdin=data)
@@ -1365,10 +1364,7 @@ class BackupService:
         Returns None when the path is not that kind of link. Permission
         errors propagate so the caller can fall back to the root helper.
         """
-        module = _load_helper_mod()
-        if module is None:
-            return None
-        target = module.le_archive_target(os.fspath(path))
+        target = backup_allowlist.le_archive_target(os.fspath(path))
         if not target or not path_is_allowlisted(target):
             return None
         stored = Path(target)
@@ -1392,13 +1388,10 @@ class BackupService:
         """
         if depth > 32 or not path_is_allowlisted(path):
             return False
-        module = _load_helper_mod()
-        if module is None:
-            return False
         proc = self._run_helper(["read", os.fspath(path)])
         if proc is None:
             return False
-        if proc.returncode == module.EXIT_IS_DIR:
+        if proc.returncode == backup_allowlist.EXIT_IS_DIR:
             listed = self._run_helper(["list", os.fspath(path)])
             if listed is None or listed.returncode != 0:
                 return False
@@ -1420,8 +1413,8 @@ class BackupService:
         if proc.returncode != 0:
             return False
         try:
-            mode, owner, canonical, data = module.parse_read_payload(proc.stdout)
-        except module.Denied:
+            mode, owner, canonical, data = backup_allowlist.parse_read_payload(proc.stdout)
+        except backup_allowlist.Denied:
             logger.warning("backup helper read response is invalid for %s", path)
             return False
         stored = Path(canonical)
@@ -1458,8 +1451,7 @@ class BackupService:
         except (OSError, subprocess.SubprocessError) as exc:
             logger.warning("backup helper unavailable (%s)", type(exc).__name__)
             return None
-        module = _load_helper_mod()
-        directory = module is not None and args[:1] == ["read"] and proc.returncode == module.EXIT_IS_DIR
+        directory = args[:1] == ["read"] and proc.returncode == backup_allowlist.EXIT_IS_DIR
         if proc.returncode != 0 and not directory:
             logger.warning(
                 "backup helper status %s for %s: %s",
@@ -1667,28 +1659,14 @@ def _chown(path: Path, owner: str) -> None:
         return
 
 
-@functools.lru_cache(maxsize=1)
-def _load_helper_mod():
-    """Load the stdlib helper. None when this checkout has no script."""
-    import importlib.util
-
-    path = Path(__file__).resolve().parents[3] / "scripts" / "backup-root-helper.py"
-    if not path.is_file() or path.is_symlink():
-        return None
-    spec = importlib.util.spec_from_file_location("openvox_backup_root_helper", path)
-    if spec is None or spec.loader is None:
-        return None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
 def path_is_allowlisted(path: os.PathLike) -> bool:
-    """True for paths the root helper is allowed to read or write."""
-    module = _load_helper_mod()
-    if module is None:
-        return False
-    return bool(module.is_allowlisted(os.fspath(path)))
+    """True for paths the root helper is allowed to read or write.
+
+    The check does not open ``scripts/backup-root-helper.py``. That file is
+    root-owned mode 0750 and is not readable by the service user. The helper
+    enforces the same allowlist when ``sudo -n`` runs it.
+    """
+    return backup_allowlist.is_allowlisted(os.fspath(path))
 
 
 def backup_helper_path(install_root: Path) -> Path:
