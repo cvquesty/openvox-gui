@@ -1,0 +1,33 @@
+Cluster name: ovca
+Cluster Summary:
+  * Stack: corosync (Pacemaker is running)
+  * Current DC: ovca1.example.com (version 2.1.7-5.el9-0f7f88312) - partition with quorum
+  * Last updated: Wed Dec  2 17:05:00 2026 on ovca1.example.com
+  * Last change:  Wed Dec  2 16:58:12 2026 by hacluster via crmd on ovca1.example.com
+  * 2 nodes configured
+  * 7 resource instances configured (1 DISABLED)
+
+Node List:
+  * Online: [ ovca1.example.com ]
+  * OFFLINE: [ ovca2.example.com ]
+
+Full List of Resources:
+  * Clone Set: drbd_ca-clone [drbd_ca] (promotable):
+    * Promoted: [ ovca1.example.com ]
+    * Stopped: [ ovca2.example.com ]
+  * Resource Group: ca_group:
+    * ca_fs	(ocf:heartbeat:Filesystem):	 Started ovca1.example.com
+    * ca_vip	(ocf:heartbeat:IPaddr2):	 Started ovca1.example.com
+    * puppetserver	(systemd:puppetserver):	 FAILED ovca1.example.com
+  * fence_ovca1	(stonith:fence_vmware_rest):	 Stopped
+  * fence_ovca2	(stonith:fence_vmware_rest):	 Started ovca1.example.com
+  * maint_report	(ocf:heartbeat:Dummy):	 Stopped (disabled)
+
+Failed Resource Actions:
+  * puppetserver 30s-interval monitor on ovca1.example.com returned 'not running' at Wed Dec  2 16:58:10 2026 after 21ms
+  * fence_ovca1 start on ovca1.example.com returned 'error' (Unable to connect to vCenter) at Wed Dec  2 16:57:01 2026 after 20.004s
+
+Daemon Status:
+  corosync: active/enabled
+  pacemaker: active/enabled
+  pcsd: inactive/enabled

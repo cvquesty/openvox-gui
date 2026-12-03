@@ -1,0 +1,6 @@
+Local node ID 1, transport knet
+LINK ID 0 udp
+	addr	= 192.0.2.11
+	status:
+		nodeid:          1:	localhost
+		nodeid:          2:	disconnected

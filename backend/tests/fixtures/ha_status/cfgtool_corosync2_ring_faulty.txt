@@ -1,0 +1,8 @@
+Printing ring status.
+Local node ID 1
+RING ID 0
+	id	= 192.0.2.11
+	status	= ring 0 active with no faults
+RING ID 1
+	id	= 198.51.100.11
+	status	= Marking ringid 1 interface 198.51.100.11 FAULTY
