@@ -1,0 +1,11 @@
+r0 role:Primary
+  volume:0 disk:UpToDate
+  volume:1 disk:UpToDate
+  peer role:Secondary
+    volume:0 peer-disk:UpToDate
+    volume:1 replication:SyncSource peer-disk:Inconsistent done:7.50
+
+r1 role:Secondary suspended:user
+  disk:Diskless
+  peer role:Primary
+    peer-disk:UpToDate

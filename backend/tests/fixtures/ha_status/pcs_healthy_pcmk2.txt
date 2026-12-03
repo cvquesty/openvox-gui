@@ -1,0 +1,27 @@
+Cluster name: ovca
+Cluster Summary:
+  * Stack: corosync (Pacemaker is running)
+  * Current DC: ovca1.example.com (version 2.1.7-5.el9-0f7f88312) - partition with quorum
+  * Last updated: Wed Dec  2 17:00:00 2026 on ovca1.example.com
+  * Last change:  Tue Dec  1 10:00:00 2026 by root via cibadmin on ovca1.example.com
+  * 2 nodes configured
+  * 7 resource instances configured
+
+Node List:
+  * Online: [ ovca1.example.com ovca2.example.com ]
+
+Full List of Resources:
+  * Clone Set: drbd_ca-clone [drbd_ca] (promotable):
+    * Promoted: [ ovca1.example.com ]
+    * Unpromoted: [ ovca2.example.com ]
+  * Resource Group: ca_group:
+    * ca_fs	(ocf:heartbeat:Filesystem):	 Started ovca1.example.com
+    * ca_vip	(ocf:heartbeat:IPaddr2):	 Started ovca1.example.com
+    * puppetserver	(systemd:puppetserver):	 Started ovca1.example.com
+  * fence_ovca1	(stonith:fence_vmware_rest):	 Started ovca2.example.com
+  * fence_ovca2	(stonith:fence_vmware_rest):	 Started ovca1.example.com
+
+Daemon Status:
+  corosync: active/enabled
+  pacemaker: active/enabled
+  pcsd: active/enabled

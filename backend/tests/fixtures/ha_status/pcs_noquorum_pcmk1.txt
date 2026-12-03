@@ -1,0 +1,30 @@
+Cluster name: ovca
+Stack: corosync
+Current DC: ovca2 (version 1.1.23-1.el7_9.1-9acf116022) - partition WITHOUT quorum
+Last updated: Wed Dec  2 17:10:00 2026
+Last change: Wed Dec  2 17:01:00 2026 by root via cibadmin on ovca2
+
+3 nodes configured
+6 resources configured
+
+Node ovca1: UNCLEAN (offline)
+Online: [ ovca2 ]
+OFFLINE: [ ovca3 ]
+
+Full list of resources:
+
+ Master/Slave Set: drbd_ca-clone [drbd_ca]
+     Slaves: [ ovca2 ]
+     Stopped: [ ovca1 ovca3 ]
+ Resource Group: ca_group
+     ca_fs	(ocf::heartbeat:Filesystem):	Stopped
+     ca_vip	(ocf::heartbeat:IPaddr2):	Stopped
+
+Failed Actions:
+* ca_fs_start_0 on ovca2 'unknown error' (1): call=20, status=complete, exitreason='Couldn't mount device [/dev/drbd0] as /etc/puppetlabs/puppetserver/ca',
+    last-rc-change='Wed Dec  2 17:01:05 2026', queued=0ms, exec=104ms
+
+Daemon Status:
+  corosync: active/enabled
+  pacemaker: active/enabled
+  pcsd: active/enabled
