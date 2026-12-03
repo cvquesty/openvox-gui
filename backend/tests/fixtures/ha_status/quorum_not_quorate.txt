@@ -1,0 +1,21 @@
+Quorum information
+------------------
+Date:             Wed Dec  2 17:10:00 2026
+Quorum provider:  corosync_votequorum
+Nodes:            1
+Node ID:          2
+Ring ID:          2.31
+Quorate:          No
+
+Votequorum information
+----------------------
+Expected votes:   3
+Highest expected: 3
+Total votes:      1
+Quorum:           2 Activity blocked
+Flags:            
+
+Membership information
+----------------------
+    Nodeid      Votes Name
+         2          1 ovca2 (local)

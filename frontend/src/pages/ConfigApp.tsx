@@ -7,7 +7,7 @@ import { useState, useCallback, useEffect } from 'react';
 import {
   Title, Loader, Center, Alert, Card, Stack, Text, Code, Table, Badge, Group,
   Tabs, TextInput, Textarea, PasswordInput, Select, ActionIcon, Modal, Tooltip, Button,
-  Grid, SegmentedControl, Switch, Divider, Accordion, Collapse, ScrollArea,
+  Grid, SegmentedControl, Switch, Divider, Collapse, ScrollArea,
 } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import {
@@ -22,6 +22,8 @@ import { useAuth } from '../hooks/AuthContext';
 import { useAppTheme } from '../hooks/ThemeContext';
 import { StatusBadge } from '../components/StatusBadge';
 import { ConfirmModal } from '../components/ConfirmModal';
+import { HaClusterStatus, HaStateBadge } from '../components/HaClusterStatus';
+import { haLevelLabel, toHaLevel } from '../utils/haStatus';
 import { ConfigSSLPage } from './ConfigSSL';
 import { BackupSettings } from './BackupSettings';
 
@@ -280,7 +282,6 @@ function ClusterHealthPanel({
 }) {
   const ha = full?.ha;
   const summary = full?.summary || {};
-  const pcs = ha?.pcs;
 
   return (
     <Stack>
@@ -312,6 +313,9 @@ function ClusterHealthPanel({
             )}
             {summary.ha_vip_node && (
               <Badge color="cyan" variant="light">VIP on: {summary.ha_vip_node}</Badge>
+            )}
+            {summary.ha_level && (
+              <HaStateBadge level={toHaLevel(summary.ha_level)} label={`HA: ${haLevelLabel(toHaLevel(summary.ha_level))}`} size="lg" />
             )}
           </Group>
         )}
@@ -357,97 +361,14 @@ function ClusterHealthPanel({
         </Table>
       </Card>
 
-      <Card withBorder shadow="sm" padding="md">
-        <Text fw={700} mb="sm">Pacemaker / Corosync / DRBD (CA HA)</Text>
-        {!ha ? (
-          <Text size="sm" c="dimmed">No HA data yet.</Text>
-        ) : (
-          <Stack gap="xs">
-            <Group gap="sm">
-              <Badge color={ha.available ? 'green' : 'gray'} variant="light">
-                {ha.available ? 'pcs available' : 'pcs unavailable'}
-              </Badge>
-              {ha.method && <Text size="xs" c="dimmed">via {ha.method}</Text>}
-            </Group>
-            {ha.error && <Alert color="orange" variant="light">{ha.error}</Alert>}
-            {pcs && (
-              <>
-                <Text size="sm">
-                  <strong>Primary (Promoted):</strong>{' '}
-                  {pcs.primary_node || pcs.drbd_promoted || '—'}
-                  {' · '}
-                  <strong>VIP node:</strong> {pcs.vip_node || '—'}
-                </Text>
-                <Text size="sm">
-                  <strong>Online:</strong> {(pcs.online || []).join(', ') || '—'}
-                  {(pcs.offline || []).length > 0 && (
-                    <> · <strong>Offline:</strong> {(pcs.offline || []).join(', ')}</>
-                  )}
-                </Text>
-                {pcs.cluster_name && (
-                  <Text size="xs" c="dimmed">Cluster name: {pcs.cluster_name}</Text>
-                )}
-                {(pcs.resources || []).length > 0 && (
-                  <Table withTableBorder>
-                    <Table.Thead>
-                      <Table.Tr>
-                        <Table.Th>Resource</Table.Th>
-                        <Table.Th>State</Table.Th>
-                        <Table.Th>Node</Table.Th>
-                      </Table.Tr>
-                    </Table.Thead>
-                    <Table.Tbody>
-                      {pcs.resources.map((r: any, i: number) => (
-                        <Table.Tr key={`${r.name}-${i}`}>
-                          <Table.Td><Code>{r.name}</Code></Table.Td>
-                          <Table.Td>
-                            <Badge
-                              size="sm"
-                              color={
-                                r.state === 'Promoted' || r.state === 'Started'
-                                  ? 'green'
-                                  : r.state === 'FAILED'
-                                    ? 'red'
-                                    : 'gray'
-                              }
-                            >
-                              {r.state}
-                            </Badge>
-                          </Table.Td>
-                          <Table.Td>{r.node}</Table.Td>
-                        </Table.Tr>
-                      ))}
-                    </Table.Tbody>
-                  </Table>
-                )}
-                {pcs.raw && (
-                  <Accordion variant="contained">
-                    <Accordion.Item value="pcs-raw">
-                      <Accordion.Control>Raw pcs status</Accordion.Control>
-                      <Accordion.Panel>
-                        <Code block style={{ maxHeight: 240, overflow: 'auto', whiteSpace: 'pre-wrap' }}>
-                          {pcs.raw}
-                        </Code>
-                      </Accordion.Panel>
-                    </Accordion.Item>
-                  </Accordion>
-                )}
-              </>
-            )}
-            {ha.drbd?.raw && (
-              <Accordion variant="contained">
-                <Accordion.Item value="drbd-raw">
-                  <Accordion.Control>Raw drbdadm status</Accordion.Control>
-                  <Accordion.Panel>
-                    <Code block style={{ maxHeight: 200, overflow: 'auto', whiteSpace: 'pre-wrap' }}>
-                      {ha.drbd.raw}
-                    </Code>
-                  </Accordion.Panel>
-                </Accordion.Item>
-              </Accordion>
-            )}
-          </Stack>
-        )}
+      <Card withBorder shadow="sm" padding="lg">
+        <Group justify="space-between" mb="md">
+          <Title order={3}>Pacemaker / Corosync / DRBD (CA HA)</Title>
+          <Button variant="light" size="sm" leftSection={<IconRefresh size={16} />} onClick={onRefresh}>
+            Refresh
+          </Button>
+        </Group>
+        <HaClusterStatus ha={ha} />
       </Card>
     </Stack>
   );

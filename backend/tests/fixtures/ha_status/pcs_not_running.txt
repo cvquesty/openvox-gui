@@ -1,0 +1,2 @@
+Error: error running crm_mon, is pacemaker running?
+  crm_mon: Connection to cluster failed: Connection refused

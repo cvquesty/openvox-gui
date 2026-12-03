@@ -1,0 +1,4 @@
+ca_data role:Primary
+  disk:UpToDate
+  ovca2.example.com role:Secondary
+    replication:SyncSource peer-disk:Inconsistent done:42.17
