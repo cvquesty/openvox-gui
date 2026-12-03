@@ -1135,6 +1135,8 @@ export interface BackupSummary {
   size: number;
   format_version?: number;
   warnings?: string[];
+  /** Console that holds the archive. Actions are routed to it. */
+  node?: string;
 }
 
 export interface BackupEntry {
@@ -1152,6 +1154,22 @@ export interface BackupManifest extends BackupSummary {
 export interface BackupPolicy {
   retention: number;
   schedule: string;
+}
+
+export interface BackupConsoleStatus {
+  node: string;
+  self?: boolean;
+  ok: boolean;
+  error: string | null;
+  count?: number;
+}
+
+export interface BackupList {
+  backups: BackupSummary[];
+  policy: BackupPolicy;
+  node?: string;
+  clustered?: boolean;
+  nodes?: BackupConsoleStatus[];
 }
 
 export interface BackupPlan {
@@ -1185,26 +1203,39 @@ function reauthHeaders(password: string): Record<string, string> {
   return { 'X-OpenVox-Reauth': password };
 }
 
+function backupPath(id: string, suffix = '', node?: string): string {
+  const query = node ? `?node=${encodeURIComponent(node)}` : '';
+  return `/v1/backups/${encodeURIComponent(id)}${suffix}${query}`;
+}
+
 export const backups = {
-  list: () => fetchJSON<{ backups: BackupSummary[]; policy: BackupPolicy }>('/v1/backups'),
-  get: (id: string) => fetchJSON<BackupManifest>(`/v1/backups/${encodeURIComponent(id)}`),
+  list: () => fetchJSON<BackupList>('/v1/backups'),
+  get: (id: string, node?: string) => fetchJSON<BackupManifest>(backupPath(id, '', node)),
   create: (body: { scope: string; label?: string }) =>
     fetchJSON<BackupSummary>('/v1/backups', { method: 'POST', body: JSON.stringify(body) }),
-  verify: (id: string) =>
-    fetchJSON<{ ok: boolean; id: string }>(`/v1/backups/${encodeURIComponent(id)}/verify`, { method: 'POST' }),
-  remove: (id: string) =>
-    fetchJSON<{ ok: boolean; id: string }>(`/v1/backups/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  verify: (id: string, node?: string) =>
+    fetchJSON<{ ok: boolean; id: string }>(backupPath(id, '/verify', node), { method: 'POST' }),
+  remove: (id: string, node?: string) =>
+    fetchJSON<{ ok: boolean; id: string }>(backupPath(id, '', node), { method: 'DELETE' }),
   policy: () => fetchJSON<BackupPolicy>('/v1/backups/policy'),
   savePolicy: (body: BackupPolicy) =>
-    fetchJSON<BackupPolicy>('/v1/backups/policy', { method: 'PUT', body: JSON.stringify(body) }),
-  restore: (id: string, body: { dry_run: boolean; confirm_token?: string }, password: string) =>
-    fetchJSON<RestorePreview | RestoreApplied>(`/v1/backups/${encodeURIComponent(id)}/restore`, {
+    fetchJSON<BackupPolicy & { nodes?: BackupConsoleStatus[] }>('/v1/backups/policy', {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+  restore: (
+    id: string,
+    body: { dry_run: boolean; confirm_token?: string },
+    password: string,
+    node?: string,
+  ) =>
+    fetchJSON<RestorePreview | RestoreApplied>(backupPath(id, '/restore', node), {
       method: 'POST',
       body: JSON.stringify(body),
       headers: reauthHeaders(password),
     }),
-  download: async (id: string, password: string): Promise<Blob> => {
-    const response = await fetch(`${API_BASE}/v1/backups/${encodeURIComponent(id)}/download`, {
+  download: async (id: string, password: string, node?: string): Promise<Blob> => {
+    const response = await fetch(`${API_BASE}${backupPath(id, '/download', node)}`, {
       credentials: 'same-origin',
       headers: reauthHeaders(password),
     });
