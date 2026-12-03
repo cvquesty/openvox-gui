@@ -190,6 +190,7 @@ for script in \
     bootstrap-compiler-enc.sh \
     bootstrap-openvox-gui-db.sh \
     ensure-pg-client.sh \
+    backup-root-helper.py \
     hiera-list-remote.py \
     list-classes-remote.py \
     list-environments-remote.py \
@@ -440,6 +441,12 @@ chmod 755 "${INSTALL_DIR}/scripts/enc.py" 2>/dev/null || true
 chmod 755 "${INSTALL_DIR}/frontend/dist/" 2>/dev/null || true
 find "${INSTALL_DIR}/frontend/dist/" -type d -exec chmod 755 {} \; 2>/dev/null || true
 find "${INSTALL_DIR}/frontend/dist/" -type f -exec chmod 644 {} \; 2>/dev/null || true
+# Root-only backup/restore helper. The chown -R above hands the install
+# tree to the service user. sudo -n is the only supported way to run it.
+if [ -f "${INSTALL_DIR}/scripts/backup-root-helper.py" ]; then
+    chown root:root "${INSTALL_DIR}/scripts/backup-root-helper.py"
+    chmod 0750 "${INSTALL_DIR}/scripts/backup-root-helper.py"
+fi
 
 # Belt-and-suspenders: ensure the service user can read Puppet SSL certs
 # (owned by 'puppet' group). This is needed for mTLS when fetching

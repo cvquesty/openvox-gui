@@ -95,6 +95,14 @@ else
 fi
 
 echo
+echo "── backup root helper sudoers ──"
+if bash "$REPO_ROOT/tests/shell/test_backup_root_helper.sh"; then
+  pass "test_backup_root_helper.sh"
+else
+  fail "test_backup_root_helper.sh"
+fi
+
+echo
 echo "── update_local.sh CA host from .env (#103) ──"
 if bash "$REPO_ROOT/tests/shell/test_update_local_ca_host.sh"; then
   pass "test_update_local_ca_host.sh"
