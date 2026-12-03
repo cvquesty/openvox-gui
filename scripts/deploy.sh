@@ -189,6 +189,7 @@ for script in \
     bootstrap-compiler.sh \
     bootstrap-compiler-enc.sh \
     bootstrap-openvox-gui-db.sh \
+    ensure-pg-client.sh \
     hiera-list-remote.py \
     list-classes-remote.py \
     list-environments-remote.py \
@@ -651,6 +652,14 @@ if [ -x "${INSTALL_DIR}/venv/bin/alembic" ] && [ -f "${INSTALL_DIR}/backend/alem
         echo "FATAL: alembic upgrade head failed. Leaving maintenance active."
         exit 1
     }
+fi
+
+# 5k. Backups of a PostgreSQL app DB need pg_dump on this console.
+if [ -x "${INSTALL_DIR}/scripts/ensure-pg-client.sh" ]; then
+    bash "${INSTALL_DIR}/scripts/ensure-pg-client.sh" \
+        --env "${INSTALL_DIR}/config/.env" \
+        --python "${INSTALL_DIR}/venv/bin/python" \
+        || echo "  WARN: PostgreSQL client tools missing or too old; GUI backups will fail (scripts/ensure-pg-client.sh)"
 fi
 
 # 6. Restart service

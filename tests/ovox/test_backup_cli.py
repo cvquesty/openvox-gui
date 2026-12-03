@@ -159,6 +159,22 @@ def test_online_verify_and_restore_exit_codes(monkeypatch):
     assert password not in restored.stdout
 
 
+def test_online_prune_keeps_newest_per_console():
+    from unittest.mock import MagicMock, patch
+
+    def row(day: int, node: str) -> dict:
+        return {"id": f"2026010{day}T000000Z-gui-{node}", "created_at": f"2026-01-0{day}T00:00:00Z", "node": node}
+
+    rows = [row(1, "a.example.com"), row(2, "a.example.com"), row(3, "a.example.com"), row(4, "b.example.com")]
+    client = MagicMock()
+    client.get.return_value = {"backups": rows, "policy": {"retention": 2, "schedule": "nightly"}}
+    with patch("ovox.commands.backup.get_client", return_value=client):
+        result = runner.invoke(cli, ["backup", "prune", "--keep", "2", "--json"])
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)["removed"] == [rows[0]["id"]]
+    client.delete.assert_called_once_with(f"/api/v1/backups/{rows[0]['id']}", params={"node": "a.example.com"})
+
+
 def test_online_failure_exits_1():
     from unittest.mock import MagicMock, patch
 

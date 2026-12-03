@@ -222,6 +222,7 @@ for script in \
     bootstrap-compiler.sh \
     bootstrap-compiler-enc.sh \
     bootstrap-openvox-gui-db.sh \
+    ensure-pg-client.sh \
     hiera-list-remote.py \
     list-classes-remote.py \
     list-environments-remote.py \
@@ -623,6 +624,18 @@ except:
     fi
 else
     log_info "No alembic.ini found — skipping migrations"
+fi
+
+# ─── Step 3c: PostgreSQL client for backups ──────────────────
+# Backups of a PostgreSQL app DB run pg_dump on this console.
+if [ -x "${INSTALL_DIR}/scripts/ensure-pg-client.sh" ]; then
+    if bash "${INSTALL_DIR}/scripts/ensure-pg-client.sh" \
+        --env "${INSTALL_DIR}/config/.env" \
+        --python "${INSTALL_DIR}/venv/bin/python"; then
+        log_ok "PostgreSQL client check passed (or SQLite backend)"
+    else
+        log_warn "PostgreSQL client tools missing or too old; GUI backups will fail until scripts/ensure-pg-client.sh succeeds"
+    fi
 fi
 
 # ─── Step 4: Rebuild Frontend ─────────────────────────────────

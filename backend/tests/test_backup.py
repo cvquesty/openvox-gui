@@ -12,6 +12,7 @@ import json
 import logging
 import os
 import secrets
+import shutil
 import sqlite3
 import stat
 import subprocess
@@ -326,38 +327,76 @@ def test_alembic_upgrade_command(monkeypatch):
     assert seen["cmd"][-2:] == ["upgrade", "head"]
 
 
-def test_postgres_password_stays_out_of_argv_and_round_trip(tree, tmp_path, monkeypatch, caplog):
+@pytest.fixture
+def pg_bin(tmp_path, monkeypatch):
+    """Only fake pg tools are visible, and the server-version preflight is stubbed."""
+    bindir = tmp_path / "pgbin"
+    bindir.mkdir()
+    coreutils = tmp_path / "coreutils"
+    coreutils.mkdir()
+    for tool in ("cp", "sleep", "touch"):
+        found = shutil.which(tool)
+        assert found, tool
+        (coreutils / tool).symlink_to(found)
+    monkeypatch.setattr(backup_mod, "_PG_BIN_GLOBS", ())
+    monkeypatch.delenv("OPENVOX_GUI_PG_BINDIR", raising=False)
+    monkeypatch.setenv("PATH", str(bindir) + os.pathsep + str(coreutils))
+    server = {"major": None}
+    monkeypatch.setattr(backup_mod, "postgres_server_major", lambda _url: server["major"])
+
+    def install(name: str, body: str, version: str | None = "17.2") -> Path:
+        path = bindir / name
+        head = "#!/bin/sh\n"
+        if version is not None:
+            head += f'if [ "$1" = "--version" ]; then echo "{name} (PostgreSQL) {version}"; exit 0; fi\n'
+        path.write_text(head + body)
+        path.chmod(0o755)
+        return path
+
+    return SimpleNamespace(dir=bindir, install=install, server=server)
+
+
+def _pg_url(password: str) -> str:
+    return "postgresql://appuser:" + password + "@db.example.com:5432/openvox_gui"
+
+
+def test_postgres_password_stays_out_of_argv_and_round_trip(tree, tmp_path, monkeypatch, caplog, pg_bin):
     password = secrets.token_urlsafe(12)
     url = "postgresql+asyncpg://appuser:" + password + "@db.example.com:5432/openvox_gui"
-    cmd, env = backup_mod.postgres_dump_command(url)
-    assert "-Fc" in cmd
+    cmd, env = backup_mod.postgres_dump_command(url, tmp_path / "out.pgdump")
+    assert "--format=custom" in cmd
+    assert "--schema=public" in cmd
     assert password not in " ".join(cmd)
     assert env["PGPASSWORD"] == password
+    assert env["PGHOST"] == "db.example.com"
+    assert env["PGUSER"] == "appuser"
     restore_cmd, restore_env = backup_mod.postgres_restore_command(url, tmp_path / "dump")
     assert password not in " ".join(restore_cmd)
     assert restore_env["PGPASSWORD"] == password
 
-    bindir = tmp_path / "bin"
-    bindir.mkdir()
     side = tmp_path / "pwlen"
-    dump_script = bindir / "pg_dump"
-    dump_script.write_text(
-        "#!/bin/sh\nprintf '%s' \"${#PGPASSWORD}\" > " + repr(str(side)) + "\nprintf 'PGDMP'\n"
+    argv = tmp_path / "argv"
+    pg_bin.install(
+        "pg_dump",
+        "printf '%s' \"${#PGPASSWORD}\" > " + repr(str(side)) + "\n"
+        "echo \"$@\" > " + repr(str(argv)) + "\n"
+        "for a in \"$@\"; do case \"$a\" in --file=*) out=\"${a#--file=}\";; esac; done\n"
+        "printf 'PGDMP' > \"$out\"\n",
     )
     restored = tmp_path / "restored"
-    restore_script = bindir / "pg_restore"
-    restore_script.write_text(
-        "#!/bin/sh\nlast=\nfor a in \"$@\"; do last=\"$a\"; done\ncp \"$last\" " + repr(str(restored)) + "\n"
+    pg_bin.install(
+        "pg_restore",
+        "last=\nfor a in \"$@\"; do last=\"$a\"; done\ncp \"$last\" " + repr(str(restored)) + "\n",
     )
-    dump_script.chmod(0o755)
-    restore_script.chmod(0o755)
-    monkeypatch.setenv("PATH", str(bindir) + os.pathsep + os.environ.get("PATH", ""))
+    pg_bin.server["major"] = 17
     caplog.set_level(logging.DEBUG)
     pg = BackupService(install_root=tree.root, data_dir=tree.data, database_url=url.replace("+asyncpg", ""))
     monkeypatch.setattr(pg, "_postgres_advisory_lock", lambda: SimpleNamespace(close=lambda: None))
     monkeypatch.setattr(backup_mod, "run_alembic_upgrade", lambda: None)
     created = pg.create(created_by="admin", apply_retention=False)
     assert side.read_text() == str(len(password))
+    assert password not in argv.read_text()
+    assert "--schema=public" in argv.read_text()
     assert password not in caplog.text
     manifest = pg.show(created["id"])
     assert manifest["mode"] == "clustered"
@@ -366,6 +405,133 @@ def test_postgres_password_stays_out_of_argv_and_round_trip(tree, tmp_path, monk
     pg.restore(backup_id=created["id"], confirm_token=preview["confirm_token"], created_by="admin")
     assert restored.read_bytes().startswith(b"PGDMP")
     assert password not in caplog.text
+
+
+def test_pg_dump_missing_names_host_and_server_version(tree, pg_bin):
+    pg_bin.server["major"] = 17
+    pg = BackupService(install_root=tree.root, data_dir=tree.data, database_url=_pg_url(secrets.token_urlsafe(10)))
+    with pytest.raises(BackupError) as caught:
+        pg.create(created_by="admin", apply_retention=False)
+    message = str(caught.value)
+    assert message.startswith("pg_dump not found on ")
+    assert backup_mod.socket.getfqdn() in message
+    assert "postgresql client package (version 17)" in message
+    assert list(pg.system_dir.glob("*.ovbk")) == []
+
+
+def test_debian_wrapper_without_client_counts_as_missing(tree, pg_bin):
+    # postgresql-client-common's /usr/bin/pg_dump exits 1 until postgresql-client-<N> exists.
+    pg_bin.install("pg_dump", 'echo "Error: PostgreSQL version 17 is not installed" >&2\nexit 1\n', version=None)
+    pg = BackupService(install_root=tree.root, data_dir=tree.data, database_url=_pg_url(secrets.token_urlsafe(10)))
+    with pytest.raises(BackupError, match="pg_dump not found on"):
+        pg.create(created_by="admin", apply_retention=False)
+
+
+def test_pg_dump_older_than_server_is_refused_before_running(tree, tmp_path, pg_bin):
+    ran = tmp_path / "ran"
+    pg_bin.install("pg_dump", "touch " + repr(str(ran)) + "\n", version="15.4")
+    pg_bin.server["major"] = 17
+    pg = BackupService(install_root=tree.root, data_dir=tree.data, database_url=_pg_url(secrets.token_urlsafe(10)))
+    with pytest.raises(BackupError) as caught:
+        pg.create(created_by="admin", apply_retention=False)
+    assert "pg_dump 15" in str(caught.value)
+    assert "PostgreSQL 17 server" in str(caught.value)
+    assert not ran.exists()
+
+
+def test_newest_pg_dump_wins(tmp_path, monkeypatch, pg_bin):
+    old = pg_bin.install("pg_dump", "exit 0\n", version="13.9")
+    newer = tmp_path / "pgdg" / "bin"
+    newer.mkdir(parents=True)
+    (newer / "pg_dump").write_text('#!/bin/sh\necho "pg_dump (PostgreSQL) 17.1"\n')
+    (newer / "pg_dump").chmod(0o755)
+    monkeypatch.setenv("OPENVOX_GUI_PG_BINDIR", str(newer))
+    binary, major = backup_mod.find_pg_tool("pg_dump")
+    assert (binary, major) == (str(newer / "pg_dump"), 17)
+    assert binary != str(old)
+
+
+def test_pg_dump_failure_returns_scrubbed_stderr_and_exit_code(tree, monkeypatch, caplog, pg_bin):
+    password = secrets.token_urlsafe(12)
+    url = _pg_url(password)
+    stderr = (
+        'pg_dump: error: connection to server at "db.example.com" (192.0.2.10), port 5432 failed: '
+        'FATAL:  password authentication failed for user "appuser"\n'
+        "pg_dump: detail: tried " + url + " password=" + password + "\n"
+    )
+    calls = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append((cmd, kwargs))
+        return subprocess.CompletedProcess(cmd, 1, stdout="", stderr=stderr)
+
+    monkeypatch.setattr(backup_mod, "find_pg_tool", lambda name, server=None: ("/usr/pgsql-17/bin/" + name, 17))
+    monkeypatch.setattr(backup_mod.subprocess, "run", fake_run)
+    caplog.set_level(logging.DEBUG)
+    pg = BackupService(install_root=tree.root, data_dir=tree.data, database_url=url)
+    with pytest.raises(BackupError) as caught:
+        pg.create(created_by="admin", apply_retention=False)
+    message = str(caught.value)
+    assert message.startswith("pg_dump failed (exit 1): ")
+    assert "password authentication failed" in message
+    assert "OPENVOX_GUI_DATABASE_URL" in message
+    assert password not in message
+    assert password not in caplog.text
+    assert "pg_dump failed rc=1" in caplog.text
+    cmd, kwargs = calls[0]
+    assert password not in " ".join(cmd)
+    assert kwargs["env"]["PGPASSWORD"] == password
+    assert kwargs["timeout"] == backup_mod.PG_TOOL_TIMEOUT
+
+
+@pytest.mark.parametrize(
+    "stderr, hint",
+    [
+        ("pg_dump: error: aborting because of server version mismatch", "older than the database server"),
+        ('pg_dump: error: FATAL:  no pg_hba.conf entry for host "192.0.2.5"', "pg_hba.conf"),
+        ("pg_dump: error: query failed: ERROR:  permission denied for schema app", "cannot read an object"),
+        ("pg_dump: error: connection to server failed: Connection refused", "can reach the database host"),
+    ],
+)
+def test_pg_dump_failure_hints(stderr, hint):
+    err = backup_mod._pg_failure("pg_dump", 1, stderr, _pg_url(secrets.token_urlsafe(8)))
+    assert hint in str(err)
+
+
+def test_pg_dump_timeout_and_empty_output(tree, monkeypatch, pg_bin):
+    pg = BackupService(install_root=tree.root, data_dir=tree.data, database_url=_pg_url(secrets.token_urlsafe(10)))
+    pg_bin.install("pg_dump", "exit 0\n")
+    with pytest.raises(BackupError, match="wrote no dump file"):
+        pg.create(created_by="admin", apply_retention=False)
+    pg_bin.install("pg_dump", "sleep 5\n")
+    monkeypatch.setattr(backup_mod, "PG_TOOL_TIMEOUT", 1)
+    with pytest.raises(BackupError, match="timed out"):
+        pg.create(created_by="admin", apply_retention=False)
+
+
+def test_libpq_env_maps_ssl_and_drops_inherited_password(monkeypatch):
+    monkeypatch.setenv("PGPASSWORD", secrets.token_urlsafe(8))
+    env = backup_mod._libpq_env("postgresql+asyncpg://appuser@db.example.com/openvox_gui?ssl=require")
+    assert env["PGSSLMODE"] == "require"
+    assert "PGPASSWORD" not in env
+    assert env["PGDATABASE"] == "openvox_gui"
+    env = backup_mod._libpq_env(
+        "postgresql://appuser@db.example.com:6543/openvox_gui"
+        "?sslmode=verify-full&sslrootcert=/etc/pki/pg-ca.pem"
+    )
+    assert env["PGSSLMODE"] == "verify-full"
+    assert env["PGSSLROOTCERT"] == "/etc/pki/pg-ca.pem"
+    assert env["PGPORT"] == "6543"
+
+
+def test_sqlite_backup_never_looks_for_pg_tools(tree, monkeypatch):
+    def boom(*_args, **_kwargs):
+        raise AssertionError("SQLite installs must not need pg_dump")
+
+    monkeypatch.setattr(backup_mod, "find_pg_tool", boom)
+    monkeypatch.setattr(backup_mod, "postgres_server_major", boom)
+    created = tree.svc.create(scope="gui", label="sqlite", created_by="admin")
+    assert created["mode"] == "single"
 
 
 def test_cluster_lock_blocks_a_second_restore(tree):

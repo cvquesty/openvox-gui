@@ -87,6 +87,14 @@ else
 fi
 
 echo
+echo "── PostgreSQL client for backups ──"
+if bash "$REPO_ROOT/tests/shell/test_ensure_pg_client.sh"; then
+  pass "test_ensure_pg_client.sh"
+else
+  fail "test_ensure_pg_client.sh"
+fi
+
+echo
 echo "── update_local.sh CA host from .env (#103) ──"
 if bash "$REPO_ROOT/tests/shell/test_update_local_ca_host.sh"; then
   pass "test_update_local_ca_host.sh"

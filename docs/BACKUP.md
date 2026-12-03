@@ -27,7 +27,7 @@ Encryption is the age v1 scrypt (passphrase) recipient, so `age -d` opens an
 |-------|----------|
 | Encryption | Always on. Passphrase in `config/backup.conf` (0600, service user). Never inside the archive. |
 | Storage | Local disk only. Retention: last 5. |
-| App DB | Included: SQLite online `.backup` (AIO) or `pg_dump -Fc` of `openvox_gui` (clustered). |
+| App DB | Included: SQLite online `.backup` (AIO) or `pg_dump --format=custom --schema=public` of `openvox_gui` (clustered). |
 | PuppetDB | Rebuildable. No `puppetdb` dump. Node data refills as agents check in. CA + certs are kept. |
 | Bolt creds | `id_bolt` and `.bolt_token` included (archive is encrypted). |
 | TLS keys | GUI TLS key and Puppet client key included. |
@@ -80,7 +80,7 @@ Paths from `install.sh` and `backend/app/config.py` on `main`.
 |------|-------|
 | `/opt/openvox-gui/config/.env` | `OPENVOX_GUI_SECRET_KEY`, `OPENVOX_GUI_DATABASE_URL`, SSL paths, all settings |
 | `/opt/openvox-gui/data/openvox_gui.db` | AIO default DB; taken via SQLite `.backup`, never a file copy |
-| Postgres `openvox_gui` | Clustered; `pg_dump -Fc` once per cluster against the shared DB |
+| Postgres `openvox_gui` | Clustered; `pg_dump` of schema `public` from the shared DB, run on the console that makes the backup |
 | `/opt/openvox-gui/data/cluster_config.json` | Topology, VIPs (lives in `data/`, not `config/`) |
 | `/opt/openvox-gui/data/reports/`, `data/host_metrics/` | App data |
 | systemd: `openvox-gui.service`, fleet-health and repo-sync `.service`/`.timer` | Plus `openvox-pkgs-webserver.conf` |
@@ -105,6 +105,92 @@ mirror (rebuildable, large), `venv/`, `frontend/dist/`, `logs/`, `data/maintenan
 | Code | Control repo git ref per environment only (restored by r10k) |
 
 Restore order: CA → databases → servers/compilers → GUI.
+
+## PostgreSQL dumps (clustered and Postgres-backed installs)
+
+SQLite installs use the SQLite online backup API and need nothing extra.
+
+When `OPENVOX_GUI_DATABASE_URL` is PostgreSQL, the console that serves the
+create runs `pg_dump` against the shared `openvox_gui` database. That console
+needs the PostgreSQL client tools, at least as new as the server major
+(`pg_dump` refuses to dump a newer server).
+
+- `install.sh`, `scripts/update_local.sh`, and `scripts/deploy.sh` run
+  `scripts/ensure-pg-client.sh`. It reads the URL from `config/.env`, asks
+  the server for its major version, and installs `postgresql-client-<N>`
+  (apt) or `postgresql<N>` / the `postgresql:<N>` module stream (dnf). If the
+  configured repositories do not have that version, it prints a warning and
+  the install continues; add the PGDG repository and re-run it:
+  `sudo /opt/openvox-gui/scripts/ensure-pg-client.sh`. `--check` reports
+  without installing.
+- The backup looks for the newest working client in
+  `/usr/lib/postgresql/*/bin` (Debian/Ubuntu), `/usr/pgsql-*/bin` (PGDG
+  RPMs), and `PATH`. `OPENVOX_GUI_PG_BINDIR` adds a directory. On
+  Debian/Ubuntu `/usr/bin/pg_dump` is a wrapper from `postgresql-client-common`
+  that exits non-zero until a `postgresql-client-<N>` package is installed;
+  that wrapper alone counts as "not installed".
+- Before running, a preflight reads the server version. A missing or older
+  client fails with a message such as
+  `pg_dump not found on openvox.site-a.example.com; install the postgresql client package (version 17)`.
+- Connection settings come from the URL through libpq environment variables:
+  host, port, user, database, `sslmode` (or asyncpg `ssl=`), `sslrootcert`,
+  `sslcert`, `sslkey`. The password is only ever in `PGPASSWORD` for the
+  child process.
+- Only schema `public` (the application tables and `alembic_version`) is
+  dumped. Replication extensions such as Spock keep per-node catalogs in their
+  own schema, owned by a superuser the `openvox_gui` role cannot read; a full
+  database dump fails with `permission denied for schema …`, and those
+  catalogs describe one Postgres node, not the GUI.
+- A failed `pg_dump` returns its exit code, the last error lines of its
+  stderr with any password or credential URL removed, and a hint (client too
+  old, password, `pg_hba.conf`, permissions, SSL, reachability). The full
+  scrubbed stderr is in the GUI journal (`journalctl -u openvox-gui`).
+
+**No remote `pg_dump` fallback.** Running `pg_dump` on the database host
+through Bolt was considered and not built. Bolt targets compilers and
+consoles, not the ovdb Postgres hosts; it would have to hand the app password
+to a remote command line, and the dump would need a second transfer back to
+the console. Installing the client on each console keeps the password local
+and the backup in one process.
+
+## Clustered consoles behind a VIP
+
+Each console keeps its archives in its own `data/backups/system/`. They are
+not copied between consoles, because an archive holds the console's own
+`.env`, TLS keys, systemd units, and Bolt files: it only restores correctly
+on the console that made it. The database dump in it comes from the shared
+`openvox_gui` database.
+
+A load-balanced VIP can send the create to one console and the list to the
+other. So the backup API works across the consoles listed under
+`consoles` in `cluster_config.json` (Settings → Application → Cluster):
+
+- `GET /api/v1/backups` returns this console's backups plus every peer's,
+  with `node` on each row and a `nodes` list. A console that does not answer
+  is listed with `ok: false` and its error; the UI shows a warning instead of
+  silently dropping its backups.
+- Inspect, verify, download, restore, and delete run on the owning console.
+  The UI passes `?node=<console>`; without it (for example `ovox backup show
+  <id>`), the console looks for the id locally and then on its peers.
+- `PUT /api/v1/backups/policy` saves the retention policy on every console.
+- `ovox backup prune --keep N` keeps the newest N on each console.
+- Backup ids use the console FQDN, so `openvox.site-a…` and `openvox.site-b…`
+  do not produce the same id when their nightly timers fire together.
+
+Peer calls go to the base URL from `enc_api_urls` when it names the console,
+else `https://<console>:<app_port>` (`http` when `OPENVOX_GUI_SSL_ENABLED` is
+false). TLS is verified against the system trust store plus the Puppet CA.
+They carry the caller's own session cookie or bearer token, which every
+console accepts because clustered consoles share `OPENVOX_GUI_SECRET_KEY` and
+the `openvox_gui` database. They add `X-OpenVox-Backup-Forwarded`, and a
+console that receives it answers from its own disk only, so a request is
+never forwarded twice. `node` must be one of the configured consoles.
+
+A console finds its own entry in `consoles` by FQDN or a unique short host
+name. If it is listed under another name (a service alias), set
+`OPENVOX_GUI_CONSOLE_NAME=<that entry>` in its `config/.env`.
+
+A single-host install has no peers and behaves as before.
 
 ## CLI
 

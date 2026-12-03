@@ -33,7 +33,8 @@ const ROW = {
   created_by: 'admin',
   hostname: 'host',
   gui_version: '3.15.0-beta.2',
-  size: 10,
+  size: 2_621_440,
+  node: 'console-a.example.com',
 };
 
 function button(root: ParentNode, label: string) {
@@ -47,6 +48,8 @@ describe('Settings → Backup', () => {
     installDomShims();
     api.list.mockReset();
     api.create.mockReset();
+    api.remove.mockReset();
+    vi.mocked(notifications.show).mockReset();
     api.verify.mockReset();
     api.restore.mockReset();
     api.savePolicy.mockReset();
@@ -151,7 +154,7 @@ describe('Settings → Backup', () => {
     await act(async () => {
       verify?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
-    expect(api.verify).toHaveBeenCalledWith(ROW.id);
+    expect(api.verify).toHaveBeenCalledWith(ROW.id, ROW.node);
   });
 
   it('previews a restore and then confirms it', async () => {
@@ -172,7 +175,7 @@ describe('Settings → Backup', () => {
     await act(async () => {
       button(panel, 'Preview restore')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
-    expect(api.restore).toHaveBeenCalledWith(ROW.id, { dry_run: true }, 'reauth');
+    expect(api.restore).toHaveBeenCalledWith(ROW.id, { dry_run: true }, 'reauth', ROW.node);
     expect(panel.textContent).toContain('sqlite');
     await act(async () => {
       button(panel, 'Restore now')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -181,6 +184,7 @@ describe('Settings → Backup', () => {
       ROW.id,
       { dry_run: false, confirm_token: 'confirm-token' },
       'reauth',
+      ROW.node,
     );
   });
 
@@ -193,5 +197,104 @@ describe('Settings → Backup', () => {
     const body = api.savePolicy.mock.calls[0][0];
     expect(body.retention).toBe(5);
     expect(body.schedule).toBe('nightly');
+  });
+  it('refetches the list after a backup completes so the new backup appears', async () => {
+    const created = { ...ROW, id: '20260103T000000Z-gui-host', label: 'test', created_at: '2026-01-03T00:00:00Z' };
+    api.create.mockResolvedValue(created);
+    const el = await mount();
+    expect(api.list).toHaveBeenCalledTimes(1);
+    expect(el.textContent).not.toContain(created.id);
+    api.list.mockResolvedValue({ backups: [ROW, created], policy: { retention: 5, schedule: 'nightly' } });
+    await act(async () => {
+      button(el, 'Create backup')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(api.create).toHaveBeenCalledWith({ scope: 'gui', label: '' });
+    expect(api.list).toHaveBeenCalledTimes(2);
+    expect(el.textContent).toContain(created.id);
+    expect(el.textContent).toContain('Backups (2)');
+    expect(el.querySelector('[data-testid="backup-running"]')).toBeNull();
+  });
+
+  it('shows the running backup in the list until it finishes', async () => {
+    let finish: (value: unknown) => void = () => {};
+    api.create.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    const el = await mount();
+    await act(async () => {
+      button(el, 'Create backup')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(el.querySelector('[data-testid="backup-running"]')).toBeTruthy();
+    expect(el.querySelector('[data-testid="backup-row-running"]')?.textContent?.toLowerCase()).toContain('running');
+    await act(async () => {
+      finish({ ...ROW, id: '20260103T000000Z-gui-host' });
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(el.querySelector('[data-testid="backup-row-running"]')).toBeNull();
+    expect(api.list).toHaveBeenCalledTimes(2);
+  });
+
+  it('refetches after a failed backup and shows the error inline', async () => {
+    api.create.mockRejectedValue(new Error(
+      'API Error 400: {"code":"error","message":"pg_dump not found on openvox.site-a.example.com; install the postgresql client package (version 17)"}',
+    ));
+    const el = await mount();
+    await act(async () => {
+      button(el, 'Create backup')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(api.list).toHaveBeenCalledTimes(2);
+    const alert = el.querySelector('[data-testid="backup-create-error"]');
+    expect(alert?.textContent).toContain('Backup failed');
+    expect(alert?.textContent).toContain(
+      'pg_dump not found on openvox.site-a.example.com; install the postgresql client package (version 17) (HTTP 400)',
+    );
+    expect(alert?.textContent).not.toContain('{"code"');
+  });
+
+  it('shows label, scope, readable size and status for each backup', async () => {
+    const el = await mount();
+    const row = [...el.querySelectorAll('tbody tr')].find((tr) => tr.textContent?.includes(ROW.id));
+    expect(row?.textContent).toContain('nightly');
+    expect(row?.textContent).toContain('GUI');
+    expect(row?.textContent).toContain('2.50 MB');
+    expect(row?.textContent?.toLowerCase()).toContain('complete');
+  });
+
+  it('shows the console column and consoles that did not answer when clustered', async () => {
+    api.list.mockResolvedValue({
+      backups: [ROW, { ...ROW, id: '20260104T000000Z-gui-other', node: 'console-b.example.com', warnings: ['skipped x'] }],
+      policy: { retention: 5, schedule: 'nightly' },
+      clustered: true,
+      nodes: [
+        { node: 'console-a.example.com', ok: true, error: null },
+        { node: 'console-b.example.com', ok: true, error: null },
+        { node: 'console-c.example.com', ok: false, error: 'connection failed' },
+      ],
+    });
+    const el = await mount();
+    expect(el.textContent).toContain('Console');
+    expect(el.textContent).toContain('console-b.example.com');
+    expect(el.textContent?.toLowerCase()).toContain('warnings');
+    expect(el.querySelector('[data-testid="backup-consoles-warning"]')?.textContent).toContain(
+      'console-c.example.com: connection failed',
+    );
+    const other = [...el.querySelectorAll('tbody tr')].find((tr) => tr.textContent?.includes('gui-other'));
+    await act(async () => {
+      button(other as HTMLElement, 'Delete')?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    expect(api.remove).toHaveBeenCalledWith('20260104T000000Z-gui-other', 'console-b.example.com');
+  });
+
+  it('shows a list error instead of an empty list', async () => {
+    api.list.mockRejectedValue(new Error('API Error 502: {"code":"error","message":"bad gateway"}'));
+    const el = await mount();
+    expect(el.querySelector('[data-testid="backup-list-error"]')?.textContent).toContain('bad gateway (HTTP 502)');
+    expect(el.textContent).not.toContain('No backups yet.');
   });
 });
