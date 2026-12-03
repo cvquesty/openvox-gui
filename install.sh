@@ -814,6 +814,7 @@ for script in \
     bootstrap-compiler-enc.sh \
     bootstrap-openvox-gui-db.sh \
     ensure-pg-client.sh \
+    backup-root-helper.py \
     hiera-list-remote.py \
     list-classes-remote.py \
     list-environments-remote.py \
@@ -1551,6 +1552,14 @@ chown -R "${SERVICE_USER}:${SERVICE_GROUP}" "${INSTALL_DIR}"
 chmod 600 "${INSTALL_DIR}/config/.env"
 chmod +x "${INSTALL_DIR}/scripts/"*.py 2>/dev/null || true
 chmod +x "${INSTALL_DIR}/scripts/"*.sh 2>/dev/null || true
+
+# Root-only backup/restore helper. The chown -R above hands the install
+# tree to the service user, and chmod +x would leave this file executable
+# by that owner. sudo -n is the only supported way to run it.
+if [ -f "${INSTALL_DIR}/scripts/backup-root-helper.py" ]; then
+    chown root:root "${INSTALL_DIR}/scripts/backup-root-helper.py"
+    chmod 0750 "${INSTALL_DIR}/scripts/backup-root-helper.py"
+fi
 
 # Ensure dist/ is readable by the service
 chmod 755 "${INSTALL_DIR}/frontend/dist/" 2>/dev/null || true

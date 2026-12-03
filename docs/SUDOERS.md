@@ -183,6 +183,10 @@ puppet ALL=(root) NOPASSWD: /usr/bin/ls /etc/letsencrypt/live
 # All-in-one: that is the OpenVox Server. Dedicated console: the console
 # name, not the compiler.
 puppet ALL=(root) NOPASSWD: /usr/bin/cat /etc/letsencrypt/live/openvox.example.com/fullchain.pem
+
+# Backup and restore of allowlisted root-owned paths. The helper checks
+# every path. File bytes and the backup passphrase stay on stdin/stdout.
+puppet ALL=(root) NOPASSWD: /opt/openvox-gui/scripts/backup-root-helper.py
 ```
 
 ## Detailed Management Behavior and Rationale (Post #36 Fix)

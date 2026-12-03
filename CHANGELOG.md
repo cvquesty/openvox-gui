@@ -12,6 +12,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Backups skipped root-only Let's Encrypt keys and could not restore them.**
+  `/etc/letsencrypt/archive` and `privkey*.pem` are root-only, and the
+  `puppet` service user also cannot write `/etc/letsencrypt` or
+  `/etc/systemd/system`. `scripts/backup-root-helper.py` (root:root, mode
+  0750) reads and writes only allowlisted Tier 1/2 paths. Let's Encrypt
+  `live/<host>/` symlinks are followed only into `archive/<host>/` and
+  stored as regular files. `..`, `backup.conf`, `.credentials`, and every
+  other path are rejected. File bytes and the backup passphrase stay on
+  stdin/stdout. `install.sh`, `scripts/update_local.sh`, and
+  `scripts/deploy.sh` install the helper and
+  `scripts/ensure-sudoers.sh` grants
+  `NOPASSWD` for that path only. A missing helper still skips the path
+  with `manifest.warnings` on backup, and restore raises `BackupError`.
 - **Backups failed on PostgreSQL consoles with a bare "pg_dump failed", and
   the list stayed empty.** On a Postgres-backed (clustered) console the
   create stopped at the database dump, so no archive was written. The
