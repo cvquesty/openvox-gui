@@ -12,6 +12,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- **Backups raised PermissionError before they could read root-owned paths.**
+  `BackupService` importlib-loaded `scripts/backup-root-helper.py` to decide
+  whether a path was allowlisted. That file is `root:root` mode `0750`, so
+  the `puppet` service user cannot read it and the backup died before
+  `sudo -n` ran. The allowlist check now lives in the service and does not
+  open the helper. The helper stays self-contained and still enforces the
+  same allowlist when it runs.
 - **Backups skipped root-only Let's Encrypt keys and could not restore them.**
   `/etc/letsencrypt/archive` and `privkey*.pem` are root-only, and the
   `puppet` service user also cannot write `/etc/letsencrypt` or
