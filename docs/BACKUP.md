@@ -72,7 +72,10 @@ after the next deploy and service restart.
 
 Root-only allowlisted paths are read through
 `scripts/backup-root-helper.py` (`sudo -n`, mode `0750`, `root:root`). The
-allowlist is the Tier 1/2 trees: Let's Encrypt `live/` and `archive/`,
+service user cannot read that file. `BackupService` decides whether a path
+is allowlisted in-process (`backend/app/services/backup_allowlist.py`) and
+does not import the helper. The helper enforces the same allowlist on its
+own. The allowlist is the Tier 1/2 trees: Let's Encrypt `live/` and `archive/`,
 `/etc/puppetlabs/{bolt,puppet,puppetserver,puppetdb,r10k}/`,
 `/etc/systemd/system/openvox*`, and `openvox*` files in nginx/httpd
 `conf.d`. A `live/<host>/` symlink is followed only when it points at a

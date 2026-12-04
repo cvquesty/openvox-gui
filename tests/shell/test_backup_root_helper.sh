@@ -14,6 +14,12 @@ helper="$REPO_ROOT/scripts/backup-root-helper.py"
 python3 -m py_compile "$helper" || fail "py_compile $helper"
 pass "py_compile backup-root-helper.py"
 
+service="$REPO_ROOT/backend/app/services/backup.py"
+if grep -E 'importlib|_load_helper_mod|exec_module|spec_from_file_location' "$service" >/dev/null; then
+  fail "BackupService imports scripts/backup-root-helper.py"
+fi
+pass "BackupService does not import the root helper"
+
 for script in install.sh scripts/deploy.sh scripts/update_local.sh; do
   [[ -f "$script" ]] || fail "missing $script"
   copies=$(grep -c '^    backup-root-helper\.py \\$' "$script" || true)
