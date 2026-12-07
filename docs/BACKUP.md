@@ -1,8 +1,8 @@
 # OpenVox GUI Backup & Restore
 
-Status: implemented on `main` (3.15.0-beta.2 and later). The design was approved
+Status: implemented; released in 3.15.0. The design was approved
 by Jerald on 2026-11-04 for a `3.15.0-a.1` train; that version was not used,
-because it would lower the version below 3.15.0-beta.2.
+because it would have lowered the version below 3.15.0-beta.2.
 
 Tier 1 (GUI archive, API, `ovox backup` / `ovox restore`, Settings → Backup,
 nightly timer) is implemented. Tier 2 collects local role files and records
@@ -139,6 +139,17 @@ needs the PostgreSQL client tools, at least as new as the server major
   the install continues; add the PGDG repository and re-run it:
   `sudo /opt/openvox-gui/scripts/ensure-pg-client.sh`. `--check` reports
   without installing.
+- **EL10 (RHEL 10 and rebuilds).** EL10 has no DNF modules, and AppStream
+  ships the PostgreSQL 16 client, so a PostgreSQL 17 server needs the PGDG
+  repository. Install it and the client (which lands in `/usr/pgsql-17/bin`,
+  where the backup already looks):
+  ```bash
+  sudo dnf -y install "https://download.postgresql.org/pub/repos/yum/reporpms/EL-$(rpm -E %rhel)-$(uname -m)/pgdg-redhat-repo-latest.noarch.rpm"
+  sudo dnf -y install postgresql17
+  sudo /opt/openvox-gui/scripts/ensure-pg-client.sh --check
+  ```
+  Repeat on every console in the cluster. Networks that block outside
+  repositories need an internal PGDG mirror instead.
 - The backup looks for the newest working client in
   `/usr/lib/postgresql/*/bin` (Debian/Ubuntu), `/usr/pgsql-*/bin` (PGDG
   RPMs), and `PATH`. `OPENVOX_GUI_PG_BINDIR` adds a directory. On
