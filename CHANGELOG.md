@@ -11,6 +11,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.15.0] - 2026-12-07 (stable)
+
+Stable promotion of the **3.15.0** train on `main`: `3.14.3-dev.1`–`dev.3`,
+`3.15.0-alpha.1`–`alpha.7`, `3.15.0-beta.1`, `3.15.0-beta.2`, and the backup
+and HA work that landed after beta.2. This is the next stable after
+**3.14.2**. Per-increment detail stays in the entries below.
+
+### Highlights
+- **Backup and restore.** Encrypted GUI backups from the admin API
+  `/api/v1/backups`, `ovox backup` / `ovox restore`, and Settings → Backup,
+  with a nightly `openvox-gui-backup.timer`. It works on clustered,
+  PostgreSQL-backed consoles: the list merges every console in the cluster,
+  and backups include root-only files such as Let's Encrypt keys through a
+  root-owned helper. The design lives in [docs/BACKUP.md](docs/BACKUP.md).
+- **Infrastructure → Provisioning.** A VMware provisioner ported from
+  openvox-ovbuilder: clone a template or boot a datastore ISO, then finish
+  over SSH, with a per-build CSR challenge before auto-sign. It includes a
+  Machines tab, the `openvox-gui-provisioner` worker service, and the
+  `ovox vm` CLI.
+- **Readable HA status.** Settings → Services parses Pacemaker, Corosync,
+  and DRBD output into a structured view with healthy / degraded / critical
+  levels (#206).
+- **Security hardening.** The GUI refuses to start with an unset
+  `OPENVOX_GUI_SECRET_KEY` outside debug, and a gitleaks secret scan runs in
+  CI and as a pre-commit hook.
+- **Insights and GUI fixes.** Blank or stale Insights and Monitoring charts,
+  a flat Compliance "Drifted" history, and `ovox token list` are fixed.
+
 ### Fixed
 - **Backups raised PermissionError before they could read root-owned paths.**
   `BackupService` importlib-loaded `scripts/backup-root-helper.py` to decide
@@ -106,6 +134,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that cannot be parsed falls back to an expanded raw block with an
   explanation. Legacy `ha.pcs` keys (`primary_node`, `vip_node`, `online`,
   ...) are unchanged.
+
+### Also included from the 3.15.0 pre-releases
+
+From `3.15.0-beta.1` and `3.15.0-beta.2`:
+- **Infrastructure → Provisioning** (VMware; from alpha.1–alpha.7) and the
+  security hardening around `OPENVOX_GUI_SECRET_KEY` and secret scanning.
+- **GUI review fixes:** `ovox token list` now calls the users tokens API;
+  long Fleet Compliance "Nodes by Category" lists scroll; Insights and
+  Monitoring charts no longer paint blank; the metrics cache TTL is 15s so
+  Insights charts do not look frozen between polls; the Fleet Compliance
+  "Drifted" history is a rolling census.
+- **Mantine 9.8.2 group bump**, all `@mantine/*` packages in lockstep, plus
+  the Dependabot updates of 2026-11-10, 2026-11-17 and 2026-11-24.
+- **ovox packaging.** PEP 639 SPDX license metadata (#176).
+
+From `3.14.3-dev.1`–`dev.3` (after 3.14.2):
+- **Host Health reads remote hosts from OpenVoxDB facts** instead of
+  SSHing the estate on a timer; new agent census endpoint. Monitoring
+  charts draw stored series on first load, and the sysstat note shows only
+  when sysstat is missing.
+- **Docs:** a separate console is a supported GUI host (#150).
+
+### Upgrade
+```bash
+sudo /opt/openvox-gui/scripts/update_local.sh
+```
+Hard-refresh browsers once.
+
+- **Secret key.** An install that never set `OPENVOX_GUI_SECRET_KEY` will
+  no longer start. Set a random key in `/opt/openvox-gui/config/.env`,
+  restart, then re-enter stored secrets (see 3.15.0-beta.1). Installs set
+  up by `install.sh` already have a key.
+- **PostgreSQL client for backups.** PostgreSQL-backed consoles (clustered
+  installs) need a `pg_dump` client at least as new as the server, on every
+  console. On EL10 that means the PGDG `postgresql17` package for a
+  PostgreSQL 17 server, because EL10 has no DNF modules and AppStream ships
+  the PostgreSQL 16 client. `scripts/ensure-pg-client.sh` checks it
+  (`--check` reports without installing). See
+  [docs/BACKUP.md](docs/BACKUP.md#postgresql-dumps-clustered-and-postgres-backed-installs).
 
 ## [3.15.0-beta.2] - 2026-12-02
 

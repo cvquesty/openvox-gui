@@ -1,6 +1,6 @@
 # Troubleshooting Guide
 
-**OpenVox GUI Version 3.15.0-beta.2**
+**OpenVox GUI Version 3.15.0**
 
 This guide helps you solve common problems with OpenVox GUI. Think of it as your "fix-it" manual - we'll start with the most common issues and work our way to more complex ones.
 
@@ -133,7 +133,7 @@ If these don't fix your problem, continue to the specific sections below.
 5. **Try accessing locally first:**
    ```bash
    curl -k https://localhost:4567/health
-   # Should return: {"status":"ok","version":"3.15.0-beta.2"}
+   # Should return: {"status":"ok","version":"3.15.0"}
    ```
 
 ### Problem: Forgot Admin Password
@@ -786,7 +786,10 @@ sudo /opt/openvox-gui/scripts/ensure-pg-client.sh --check    # report only
 
 If your repositories do not have that version, add the PGDG repository
 (apt.postgresql.org or yum.postgresql.org) and run it again. Do this on
-every console. Details: [docs/BACKUP.md](docs/BACKUP.md#postgresql-dumps-clustered-and-postgres-backed-installs).
+every console. On EL10 there are no DNF modules and AppStream ships the
+PostgreSQL 16 client, so a PostgreSQL 17 server needs the PGDG
+`postgresql17` package. Details and the EL10 commands:
+[docs/BACKUP.md](docs/BACKUP.md#postgresql-dumps-clustered-and-postgres-backed-installs).
 
 ### Problem: "pg_dump failed (exit 1): …"
 
