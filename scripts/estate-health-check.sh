@@ -64,13 +64,17 @@ if getent passwd bolt >/dev/null; then
 else
   bad "user bolt missing — classify this console with profiles::base::bolt_user"
 fi
-if [ -r /etc/puppetlabs/bolt/id_bolt ]; then
-  ok "/etc/puppetlabs/bolt/id_bolt readable"
-  sudo -u bolt -H test -r /etc/puppetlabs/bolt/id_bolt \
-    && ok "bolt can read id_bolt" \
-    || bad "bolt cannot read /etc/puppetlabs/bolt/id_bolt (mode/ownership)"
+# Same resolution as the GUI (preferred ED25519 key, else id_bolt; see
+# backend/app/bolt_key.py and OPENVOX_GUI_BOLT_* in config/.env).
+BOLT_KEY_HELPER="${0%/*}/../backend/app/bolt_key.py"
+BOLT_KEY=$(python3 "$BOLT_KEY_HELPER" key)
+if [ -r "$BOLT_KEY" ]; then
+  ok "$BOLT_KEY readable"
+  sudo -u bolt -H test -r "$BOLT_KEY" \
+    && ok "bolt can read $(basename "$BOLT_KEY")" \
+    || bad "bolt cannot read $BOLT_KEY (mode/ownership)"
 else
-  bad "/etc/puppetlabs/bolt/id_bolt missing — Bolt has no private key"
+  bad "$BOLT_KEY missing — Bolt has no private key"
 fi
 if [ -x "$BOLT" ]; then
   ok "bolt binary $BOLT"

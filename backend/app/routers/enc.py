@@ -12,6 +12,7 @@ import yaml
 
 logger = logging.getLogger(__name__)
 from sqlalchemy.ext.asyncio import AsyncSession
+from ..config import bolt_private_key_path
 from ..database import get_db
 from ..services.enc import enc_service
 from ..services.puppetdb import puppetdb_service
@@ -651,7 +652,7 @@ def console_disk_inventory() -> dict:
         "config": {
             "ssh": {
                 "user": "bolt",
-                "private-key": "/etc/puppetlabs/bolt/id_bolt",
+                "private-key": bolt_private_key_path(),
                 "host-key-check": False,
                 "tty": False,
                 "tmpdir": "/home/bolt/.bolt/tmp",

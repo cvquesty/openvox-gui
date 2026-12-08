@@ -272,6 +272,33 @@ ovox token generate --user backup --name "Nightly backup" --expires 0
 Ship `openvox-gui-backup.service` + `.timer` (nightly), running
 `ovox backup create --json && ovox backup prune --keep 5`.
 
+### Start-up order and the health wait (3.15.1)
+
+After a reboot the timers can fire while the GUI is still starting. systemd's
+`After=openvox-gui.service` only orders against the *start job*, and the GUI is
+a `Type=simple` service, so the unit counts as "active" a moment before uvicorn
+is actually listening. Both `openvox-gui-backup.service` and
+`openvox-gui-fleet-health.service` therefore now:
+
+- order `After=` **and** pull in `Wants=openvox-gui.service` (not `Requires=`,
+  so a GUI restart does not tear a running backup down), and
+- run `scripts/wait_for_gui.py` as an `ExecStartPre=`, which polls the GUI health
+  endpoint for a bounded time (default 300 s, every 3 s) and fails the unit with
+  a clear message if the GUI never answers.
+
+Nothing is hard-coded. Defaults live in `backend/app/bolt_key.py` and the
+`Settings` class; override any of them in `config/.env`:
+
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `OPENVOX_GUI_HEALTH_PROBE_URL` | (built from the parts below) | Full URL to probe |
+| `OPENVOX_GUI_HEALTH_PROBE_SCHEME` | `http` | URL scheme |
+| `OPENVOX_GUI_HEALTH_PROBE_HOST` | `127.0.0.1` | Host to probe (not the bind address) |
+| `OPENVOX_GUI_APP_PORT` | `4567` | Existing GUI port setting |
+| `OPENVOX_GUI_HEALTH_PROBE_PATH` | `/health` | Path to probe |
+| `OPENVOX_GUI_HEALTH_WAIT_TIMEOUT_S` | `300` | Give up after this many seconds |
+| `OPENVOX_GUI_HEALTH_WAIT_INTERVAL_S` | `3` | Pause between probes |
+
 ## Required tests (review gate)
 
 - Wrong passphrase: non-zero exit, no partial writes, state untouched.

@@ -9,7 +9,10 @@
 config:
   ssh:
     user: bolt
-    private-key: /etc/puppetlabs/bolt/id_bolt
+    # Newer consoles use id_bolt_ed25519; older ones keep id_bolt. When the GUI
+    # generates its own inventory it picks whichever exists
+    # (OPENVOX_GUI_BOLT_PRIVATE_KEY overrides). Set the one you use here.
+    private-key: /etc/puppetlabs/bolt/id_bolt_ed25519
     host-key-check: false
     tty: false
     # CIS /tmp is noexec. Create this dir 700 bolt:bolt on every target

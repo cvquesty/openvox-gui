@@ -146,7 +146,9 @@ config:
   transport: ssh
   ssh:
     user: bolt
-    private-key: /etc/puppetlabs/bolt/id_bolt
+    # id_bolt_ed25519 when you have it, else id_bolt. The GUI's own generated
+    # inventory picks automatically (see OPENVOX_GUI_BOLT_* in INSTALL.md).
+    private-key: /etc/puppetlabs/bolt/id_bolt_ed25519
     host-key-check: false
 
     # No global run-as is injected by the plugin (or the example).

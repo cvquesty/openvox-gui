@@ -41,4 +41,17 @@ bolt_group=$(grep -n 'usermod -aG bolt' install.sh | head -1 | cut -d: -f1)
   || fail "install.sh joins bolt before the bolt user/group can exist"
 pass "install.sh joins bolt after the bolt user is created"
 
+# Backup and fleet-health must order after, pull in, and wait for the GUI.
+for unit in config/openvox-gui-backup.service config/openvox-gui-fleet-health.service; do
+  grep -Eq '^After=.*openvox-gui\.service' "$unit" || fail "$unit is not After=openvox-gui.service"
+  grep -Eq '^Wants=.*openvox-gui\.service' "$unit" || fail "$unit does not Want openvox-gui.service"
+  grep -Eq '^ExecStartPre=.*scripts/wait_for_gui\.py' "$unit" || fail "$unit does not wait for the GUI health endpoint"
+  grep -Eq '^Requires=.*openvox-gui\.service' "$unit" && fail "$unit must not Require openvox-gui.service"
+  grep -Eq '^EnvironmentFile=.*config/\.env' "$unit" || fail "$unit does not load config/.env for the wait settings"
+  pass "$unit orders after, wants, and waits for the GUI"
+done
+[[ -f scripts/wait_for_gui.py ]] || fail "missing scripts/wait_for_gui.py"
+python3 -m py_compile scripts/wait_for_gui.py || fail "wait_for_gui.py does not compile"
+pass "scripts/wait_for_gui.py present and compiles"
+
 echo "tests/shell/test_backup_unit_mode: OK"

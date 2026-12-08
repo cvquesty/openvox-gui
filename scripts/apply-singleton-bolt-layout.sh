@@ -5,7 +5,12 @@ set -euo pipefail
 [[ ${EUID} -eq 0 ]] || { echo "Run as root"; exit 1; }
 
 HERE=$(cd "$(dirname "$0")/.." && pwd)
-BOLT=/etc/puppetlabs/bolt
+# Bolt directory and private key come from the same defaults/overrides as the
+# GUI (OPENVOX_GUI_BOLT_DIR, OPENVOX_GUI_BOLT_PRIVATE_KEY[_PREFERRED|_FALLBACK];
+# see backend/app/bolt_key.py). The preferred ED25519 key wins when present.
+BOLT_KEY_HELPER="${HERE}/backend/app/bolt_key.py"
+BOLT=$(python3 "$BOLT_KEY_HELPER" dir)
+BOLT_PRIVATE_KEY=$(python3 "$BOLT_KEY_HELPER" key)
 PLUGIN_SRC="${HERE}/bolt-plugin/openvox_enc"
 FQDN=$(hostname -f)
 
@@ -35,7 +40,7 @@ cat > "$BOLT/inventory.yaml" << EOF
 config:
   ssh:
     user: bolt
-    private-key: /etc/puppetlabs/bolt/id_bolt
+    private-key: ${BOLT_PRIVATE_KEY}
     host-key-check: false
     tty: false
     tmpdir: /home/bolt/.bolt/tmp

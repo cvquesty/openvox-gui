@@ -105,6 +105,7 @@ _BOLT_FILES = (
     "bolt-project.yaml",
     "openvox-gui-estate.yaml",
     "id_bolt",
+    "id_bolt_ed25519",
     ".bolt_token",
 )
 
@@ -1234,7 +1235,7 @@ class BackupService:
         pkg_etc = Path("/etc/puppetlabs/puppetserver/conf.d") / _PKG_CONF
         pkg_shipped = root / "config" / _PKG_CONF
         paths.append(pkg_etc if pkg_etc.is_file() else pkg_shipped)
-        bolt = Path("/etc/puppetlabs/bolt")
+        bolt = Path(settings.bolt_dir)
         for name in _BOLT_FILES:
             paths.append(bolt / name)
         paths.append(bolt / "modules" / "openvox_enc")
