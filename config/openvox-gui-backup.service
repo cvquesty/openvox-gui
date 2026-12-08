@@ -2,7 +2,10 @@
 Description=OpenVox GUI encrypted backup
 Documentation=file:///opt/openvox-gui/docs/BACKUP.md
 After=network-online.target openvox-gui.service
-Wants=network-online.target
+Wants=network-online.target openvox-gui.service
+# Not Requires=: a GUI restart or failure must not tear this job down. Wants=
+# pulls the GUI in when the timer fires; wait_for_gui.py below covers the gap
+# between "unit active" and "port listening" (Type=simple).
 
 [Service]
 Type=oneshot
@@ -15,6 +18,9 @@ Group=SERVICE_GROUP
 # admin token (ovox token generate --user backup --name "Nightly backup" --expires 0).
 EnvironmentFile=-INSTALL_DIR/config/.env
 Environment=OPENVOX_GUI_BACKUP_RESTART=0
+# Wait (bounded) for the GUI health endpoint. The URL and tunables come from
+# the EnvironmentFile above (OPENVOX_GUI_HEALTH_PROBE_*, OPENVOX_GUI_HEALTH_WAIT_*).
+ExecStartPre=INSTALL_DIR/venv/bin/python3 INSTALL_DIR/scripts/wait_for_gui.py
 ExecStart=INSTALL_DIR/venv/bin/ovox backup create --json
 ExecStart=INSTALL_DIR/venv/bin/ovox backup prune --keep 5
 

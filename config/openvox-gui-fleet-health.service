@@ -2,7 +2,10 @@
 Description=Generate and distribute OpenVox Fleet Health Report (weekly Monday 8AM ET)
 Documentation=file:///opt/openvox-gui/docs/INSTALLER.md
 After=network-online.target openvox-gui.service
-Wants=network-online.target
+Wants=network-online.target openvox-gui.service
+# Not Requires=: a GUI restart or failure must not tear this job down. Wants=
+# pulls the GUI in when the timer fires; wait_for_gui.py below covers the gap
+# between "unit active" and "port listening" (Type=simple).
 
 [Service]
 Type=oneshot
@@ -14,6 +17,10 @@ Group=SERVICE_GROUP
 EnvironmentFile=-/etc/sysconfig/openvox-gui-fleet-health
 EnvironmentFile=-/etc/default/openvox-gui-fleet-health
 EnvironmentFile=-INSTALL_DIR/config/.env
+
+# Wait (bounded) for the GUI health endpoint. The URL and tunables come from
+# the EnvironmentFile above (OPENVOX_GUI_HEALTH_PROBE_*, OPENVOX_GUI_HEALTH_WAIT_*).
+ExecStartPre=INSTALL_DIR/venv/bin/python3 INSTALL_DIR/scripts/wait_for_gui.py
 
 # Ensure reports directory exists (owned by the service user)
 ExecStartPre=/bin/mkdir -p INSTALL_DIR/data/reports

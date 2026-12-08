@@ -23,6 +23,8 @@ from pydantic_settings import BaseSettings
 from pathlib import Path
 from typing import Optional
 
+from . import bolt_key as _bk
+
 _config_logger = logging.getLogger(__name__)
 
 # Sentinel meaning "OPENVOX_GUI_SECRET_KEY was never set". It is public, so
@@ -193,6 +195,25 @@ class Settings(BaseSettings):
     # Seconds between provider / CA / OpenVoxDB polls while a build waits.
     provisioning_poll_s: float = 10.0
 
+    # ── Bolt SSH key ───────────────────────────────────────────
+    # Directory holding the console's Bolt files (keys, inventory, token).
+    bolt_dir: str = _bk.DEFAULT_BOLT_DIR
+    # Explicit private key path. Empty = auto: use bolt_private_key_preferred
+    # when that file exists in bolt_dir, else bolt_private_key_fallback.
+    bolt_private_key: str = ""
+    bolt_private_key_preferred: str = _bk.DEFAULT_BOLT_KEY_PREFERRED
+    bolt_private_key_fallback: str = _bk.DEFAULT_BOLT_KEY_FALLBACK
+
+    # ── Health probe (backup / fleet-health unit start-up wait) ──
+    # scripts/wait_for_gui.py waits for this URL before those units run.
+    # health_probe_url (full URL) wins over scheme/host/app_port/path.
+    health_probe_url: str = ""
+    health_probe_scheme: str = _bk.DEFAULT_HEALTH_SCHEME
+    health_probe_host: str = _bk.DEFAULT_HEALTH_HOST
+    health_probe_path: str = _bk.DEFAULT_HEALTH_PATH
+    health_wait_timeout_s: float = _bk.DEFAULT_HEALTH_WAIT_TIMEOUT_S
+    health_wait_interval_s: float = _bk.DEFAULT_HEALTH_WAIT_INTERVAL_S
+
     class Config:
         env_prefix = "OPENVOX_GUI_"
         env_file = "/opt/openvox-gui/config/.env"
@@ -203,6 +224,17 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
+
+
+def bolt_private_key_path(s: Optional[Settings] = None) -> str:
+    """Bolt SSH private key path from settings (preferred key if present)."""
+    cfg = s or settings
+    return _bk.resolve_bolt_private_key(
+        bolt_dir=cfg.bolt_dir,
+        explicit=cfg.bolt_private_key,
+        preferred=cfg.bolt_private_key_preferred,
+        fallback=cfg.bolt_private_key_fallback,
+    )
 
 
 def secret_key_is_unset(key: Optional[str]) -> bool:
