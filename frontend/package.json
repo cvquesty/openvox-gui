@@ -17,7 +17,7 @@
     "@mantine/dropzone": "^9.9.0",
     "@mantine/hooks": "^9.8.2",
     "@mantine/notifications": "^9.9.0",
-    "@tabler/icons-react": "^3.52.0",
+    "@tabler/icons-react": "^3.55.0",
     "@types/dagre": "^0.7.54",
     "@xyflow/react": "^13.0.3",
     "ansi-to-html": "^0.7.2",
