@@ -15,7 +15,7 @@ Configuration comes from the environment (the units load
 `backend/app/bolt_key.py`:
 
   OPENVOX_GUI_HEALTH_PROBE_URL        full URL (overrides the parts below)
-  OPENVOX_GUI_HEALTH_PROBE_SCHEME     default http
+  OPENVOX_GUI_HEALTH_PROBE_SCHEME     default: https if OPENVOX_GUI_SSL_ENABLED, else http
   OPENVOX_GUI_HEALTH_PROBE_HOST       default 127.0.0.1
   OPENVOX_GUI_APP_PORT                default 4567
   OPENVOX_GUI_HEALTH_PROBE_PATH       default /health
@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import ssl
 import sys
 import time
 import urllib.error
@@ -55,7 +56,14 @@ def _float_env(mod, name: str, default: float) -> float:
 
 def probe(url: str, timeout: float = 5.0) -> bool:
     """True when `url` answers with a 2xx. Proxies are bypassed on purpose."""
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    # Liveness only: the GUI's certificate is issued for its FQDN, not the
+    # loopback address, so certificate verification is skipped for this probe.
+    ctx = ssl.create_default_context()
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=ctx)
+    )
     try:
         with opener.open(url, timeout=timeout) as resp:
             return 200 <= resp.status < 300
