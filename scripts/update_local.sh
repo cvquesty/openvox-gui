@@ -214,6 +214,7 @@ for script in \
     r10k-stage-activate.sh \
     ensure-sudoers.sh \
     generate_fleet_health_report.py \
+    wait_for_gui.py \
     ca-reject-csr.sh \
     enable-console-orchestration.sh \
     install-openvox-enc-plugin.sh \

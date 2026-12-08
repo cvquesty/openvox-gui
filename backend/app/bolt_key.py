@@ -23,10 +23,14 @@ from typing import Callable, Mapping, Optional
 # ── Defaults (single source of truth) ───────────────────────────
 DEFAULT_BOLT_DIR = "/etc/puppetlabs/bolt"
 # File names inside the Bolt directory. The preferred key wins when it exists.
-DEFAULT_BOLT_KEY_PREFERRED = "id_bolt_ed25519"
+DEFAULT_BOLT_KEY_PREFERRED = "id_bolt_ed25519"  # gitleaks:allow (a file name, not a secret)
 DEFAULT_BOLT_KEY_FALLBACK = "id_bolt"
 
-DEFAULT_HEALTH_SCHEME = "http"
+# Empty scheme = auto: https when OPENVOX_GUI_SSL_ENABLED is true, else http.
+DEFAULT_HEALTH_SCHEME = ""
+HEALTH_SCHEME_PLAIN = "http"
+HEALTH_SCHEME_TLS = "https"
+_TRUE = frozenset({"1", "true", "yes", "on"})
 # app_host is a bind address (often "::"), which is not connectable, so the
 # probe has its own host.
 DEFAULT_HEALTH_HOST = "127.0.0.1"
@@ -77,13 +81,16 @@ def health_probe_url(environ: Optional[Mapping[str, str]] = None) -> str:
     """URL used to decide the GUI is listening.
 
     `OPENVOX_GUI_HEALTH_PROBE_URL` wins; otherwise it is built from the
-    probe scheme, host, the app port and the probe path.
+    probe scheme (https when SSL is enabled), host, the app port and the probe path.
     """
     env = os.environ if environ is None else environ
     full = _env(env, "HEALTH_PROBE_URL", "")
     if full:
         return full
     scheme = _env(env, "HEALTH_PROBE_SCHEME", DEFAULT_HEALTH_SCHEME)
+    if not scheme:
+        tls = _env(env, "SSL_ENABLED", "false").lower() in _TRUE
+        scheme = HEALTH_SCHEME_TLS if tls else HEALTH_SCHEME_PLAIN
     host = _env(env, "HEALTH_PROBE_HOST", DEFAULT_HEALTH_HOST)
     port = _env(env, "APP_PORT", str(DEFAULT_APP_PORT))
     path = _env(env, "HEALTH_PROBE_PATH", DEFAULT_HEALTH_PATH)

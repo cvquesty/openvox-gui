@@ -50,6 +50,10 @@ for unit in config/openvox-gui-backup.service config/openvox-gui-fleet-health.se
   grep -Eq '^EnvironmentFile=.*config/\.env' "$unit" || fail "$unit does not load config/.env for the wait settings"
   pass "$unit orders after, wants, and waits for the GUI"
 done
+for script in install.sh scripts/deploy.sh scripts/update_local.sh; do
+  grep -q 'wait_for_gui\.py' "$script" || fail "$script does not install scripts/wait_for_gui.py"
+  pass "$script installs wait_for_gui.py"
+done
 [[ -f scripts/wait_for_gui.py ]] || fail "missing scripts/wait_for_gui.py"
 python3 -m py_compile scripts/wait_for_gui.py || fail "wait_for_gui.py does not compile"
 pass "scripts/wait_for_gui.py present and compiles"
