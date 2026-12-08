@@ -47,4 +47,4 @@ fpdf2>=2.9.0
 # fleet PDF/image assembly; pinned exactly for OSV-clean (do not loosen to a lower bound)
 Pillow==13.0.0
 # age archives are tar.zst. The age v1 framing itself is implemented in-process.
-zstandard==0.23.0
+zstandard==0.26.0
