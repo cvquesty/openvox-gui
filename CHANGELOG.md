@@ -11,6 +11,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.15.1-dev.1] - 2026-12-08
+
+### Fixed
+- **Nightly backup and weekly fleet-health jobs failed after a reboot.**
+  Both units were ordered `After=openvox-gui.service`, but the GUI is
+  `Type=simple`, so systemd counted it "started" before uvicorn was listening on
+  its port. The jobs ran into a closed port and failed. They now also `Want=` the
+  GUI (not `Require=`) and run `scripts/wait_for_gui.py` as an `ExecStartPre=`, which
+  polls the GUI health endpoint for a bounded time (default 300 s) and then fails
+  with a clear message. See [docs/BACKUP.md](docs/BACKUP.md#start-up-order-and-the-health-wait-3151).
+
+### Added
+- **Configurable Bolt SSH private key.** The generated Bolt inventory used to
+  hard-code `/etc/puppetlabs/bolt/id_bolt`. It now uses `id_bolt_ed25519` when that
+  file exists and falls back to `id_bolt`, so you can move to an ED25519 key
+  without a code change or a lockout. New settings: `OPENVOX_GUI_BOLT_DIR`,
+  `OPENVOX_GUI_BOLT_PRIVATE_KEY`, `OPENVOX_GUI_BOLT_PRIVATE_KEY_PREFERRED` and
+  `OPENVOX_GUI_BOLT_PRIVATE_KEY_FALLBACK`. Defaults live in one module
+  (`backend/app/bolt_key.py`), which scripts can also call. `apply-singleton-bolt-layout.sh`
+  and `estate-health-check.sh` use the same resolution, and backups now include
+  `id_bolt_ed25519`. See [INSTALL.md](INSTALL.md#bolt-ssh-key).
+- **Health-probe settings** for the unit wait: `OPENVOX_GUI_HEALTH_PROBE_URL`,
+  `_SCHEME`, `_HOST`, `_PATH` and `OPENVOX_GUI_HEALTH_WAIT_TIMEOUT_S` / `_INTERVAL_S`.
+  The probe port is the existing `OPENVOX_GUI_APP_PORT`.
+
+### Changed
+- The generated Bolt inventory's `openvox_enc` `api_url` port and `token_file`
+  directory now come from `OPENVOX_GUI_APP_PORT` and `OPENVOX_GUI_BOLT_DIR`
+  (same values as before by default).
+
+### Upgrading
+Run `sudo /opt/openvox-gui/scripts/update_local.sh`: it installs the updated unit
+files and reloads systemd. No configuration change is needed.
+
 ## [3.15.0] - 2026-12-07 (stable)
 
 Stable promotion of the **3.15.0** train on `main`: `3.14.3-dev.1`–`dev.3`,

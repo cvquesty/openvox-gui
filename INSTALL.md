@@ -1,6 +1,6 @@
 # Installation Guide
 
-**OpenVox GUI Version 3.15.0**
+**OpenVox GUI Version 3.15.1-dev.1**
 
 This guide will walk you through installing OpenVox GUI on your server. Don't worry if you're new to this - we'll explain everything step by step!
 
@@ -341,7 +341,7 @@ sudo systemctl status openvox-gui
 curl -k https://localhost:4567/health
 ```
 
-You should see `{"status":"ok","version":"3.15.0"}` if everything is working.
+You should see `{"status":"ok","version":"3.15.1-dev.1"}` if everything is working.
 
 ---
 
@@ -755,6 +755,24 @@ A dedicated console is a normal `install.sh` target. Leave `openvox-server` / `p
 
 - **`ovox infra tune` and `ovox infra settings set` are refused** while deployment mode is clustered. A local write would change only the GUI host. `ovox infra settings show` reads remote conf over Bolt when the local files are missing. Apply JRuby, heap, and pool changes on each compiler and OpenVoxDB node. See [docs/TUNING.md](docs/TUNING.md).
 - **Data | Hiera Data Files** is a read-only Bolt view of the live codedir on the first code-deploy target. Leave the control repo on the compilers. The stock `/etc/puppetlabs/puppet/hiera.yaml` on the console is unused. **Hiera Lookup** runs `puppet lookup --explain` on that compiler via Bolt. When a node is selected, the facts in that lookup come from this console’s OpenVoxDB.
+
+### Bolt SSH key
+
+The GUI regenerates its Bolt inventory on every run, and picks the SSH private key from the Bolt directory (`/etc/puppetlabs/bolt` by default):
+
+1. `id_bolt_ed25519` when that file exists (preferred), otherwise
+2. `id_bolt` (the key `install.sh` has always created).
+
+So moving a console to an ED25519 key is: generate `id_bolt_ed25519` (owner `root:bolt`, mode `0640`), authorize its public half for the `bolt` user on your hosts, and the next Bolt run uses it. Keep `id_bolt` in place as the fallback until every host trusts the new key. Backups include both keys.
+
+Override any of this in `config/.env` (defaults are defined once, in `backend/app/bolt_key.py` and the `Settings` class):
+
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `OPENVOX_GUI_BOLT_DIR` | `/etc/puppetlabs/bolt` | Directory with the keys, inventory and token |
+| `OPENVOX_GUI_BOLT_PRIVATE_KEY` | (empty = auto) | Explicit key path; wins over auto-selection |
+| `OPENVOX_GUI_BOLT_PRIVATE_KEY_PREFERRED` | `id_bolt_ed25519` | Key file name used when it exists |
+| `OPENVOX_GUI_BOLT_PRIVATE_KEY_FALLBACK` | `id_bolt` | Key file name used otherwise |
 
 ### Expected sizing (guidance, not a quote)
 

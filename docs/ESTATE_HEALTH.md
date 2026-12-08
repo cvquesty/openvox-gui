@@ -40,7 +40,9 @@ Root `puppet agent -tv` on the target does not prove Play.
 
 1. `profiles::base::bolt_user` on **every** agent (authorized_keys =
    **both** console public keys).
-2. This console: `/etc/puppetlabs/bolt/id_bolt`, inventory
+2. This console: the Bolt private key (`id_bolt_ed25519` when it exists, else
+   `id_bolt`, in `/etc/puppetlabs/bolt`; see **Bolt SSH key** in
+   [INSTALL.md](../INSTALL.md)), inventory
    `host-key-check: false` (see `bolt-plugin/inventory.yaml.example`)
    **or** seed keys:
 
