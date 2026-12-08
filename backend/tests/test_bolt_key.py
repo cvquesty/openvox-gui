@@ -88,6 +88,15 @@ def test_estate_inventory_file_points_at_ed25519_then_fallback(tmp_path, monkeyp
     assert f"token_file: {bolt_dir}/.bolt_token" in text
 
 
+def test_health_probe_scheme_follows_ssl_enabled():
+    assert bolt_key.health_probe_url({"OPENVOX_GUI_SSL_ENABLED": "true"}) == (
+        "https://127.0.0.1:4567/health"
+    )
+    assert bolt_key.health_probe_url({"OPENVOX_GUI_SSL_ENABLED": "false"}).startswith("http://")
+    env = {"OPENVOX_GUI_SSL_ENABLED": "true", "OPENVOX_GUI_HEALTH_PROBE_SCHEME": "http"}
+    assert bolt_key.health_probe_url(env).startswith("http://")
+
+
 def test_health_probe_url_defaults_and_overrides():
     assert bolt_key.health_probe_url({}) == "http://127.0.0.1:4567/health"
     env = {

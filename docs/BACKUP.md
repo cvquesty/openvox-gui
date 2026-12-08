@@ -292,7 +292,7 @@ Nothing is hard-coded. Defaults live in `backend/app/bolt_key.py` and the
 | Variable | Default | Meaning |
 |----------|---------|---------|
 | `OPENVOX_GUI_HEALTH_PROBE_URL` | (built from the parts below) | Full URL to probe |
-| `OPENVOX_GUI_HEALTH_PROBE_SCHEME` | `http` | URL scheme |
+| `OPENVOX_GUI_HEALTH_PROBE_SCHEME` | auto | `https` when `OPENVOX_GUI_SSL_ENABLED` is true, else `http` |
 | `OPENVOX_GUI_HEALTH_PROBE_HOST` | `127.0.0.1` | Host to probe (not the bind address) |
 | `OPENVOX_GUI_APP_PORT` | `4567` | Existing GUI port setting |
 | `OPENVOX_GUI_HEALTH_PROBE_PATH` | `/health` | Path to probe |

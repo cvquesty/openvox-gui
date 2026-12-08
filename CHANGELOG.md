@@ -11,6 +11,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.15.1-dev.2] - 2026-12-08
+
+### Fixed
+- **The 3.15.1-dev.1 unit wait was not installed.** `scripts/wait_for_gui.py` was
+  missing from the script lists in `install.sh`, `scripts/deploy.sh` and
+  `scripts/update_local.sh`, so a deployed console would have failed the
+  backup and fleet-health units at `ExecStartPre`. All three now install it, and a
+  shell test checks that.
+- **The health wait now follows TLS.** On a console with
+  `OPENVOX_GUI_SSL_ENABLED=true` the GUI only answers HTTPS, so the probe uses
+  `https` (certificate not verified; it is a loopback liveness check) unless
+  `OPENVOX_GUI_HEALTH_PROBE_SCHEME` says otherwise.
+
 ## [3.15.1-dev.1] - 2026-12-08
 
 ### Fixed
