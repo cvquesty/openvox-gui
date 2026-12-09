@@ -52,6 +52,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   share a database, LDAP role fixes in User Manager, light/dark/robots
   theme names, production upgrades from tag `v3.15.0` rather than `main`,
   and backup text that named a never-tagged `3.15.0-a.1`.
+- **Synced with openvoxgui.org.** The operator markdown (install, upgrade,
+  configuration, scripts, ovox, OpenBolt, authentication, backup, features,
+  troubleshooting, security, and the new requirements and install pages)
+  now matches the public docs site in substance. Diagrams under
+  `docs/images/` are the site SVGs.
 
 ## [3.15.1-dev.4] - 2026-12-08
 

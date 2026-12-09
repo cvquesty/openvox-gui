@@ -1,14 +1,16 @@
 # ovox command reference
 
+ovox is the command-line client. It calls the same API as the website. This page lists the commands that exist.
+
 `ovox` is the command-line client for OpenVox GUI. It calls the same API as the website. If the website can do it and `ovox` has no command for it yet, use the website. This page lists the commands that exist in 3.15.0.
 
-The short copy that ships next to the Python package is [ovox/README.md](../ovox/README.md). If the two ever disagree, trust this page and `ovox <command> --help`.
+The short copy that ships next to the Python package is [ovox/README.md](https://github.com/cvquesty/openvox-gui/blob/v3.15.0/ovox/README.md). If the two ever disagree, trust this page and `ovox <command> --help`.
 
 ## Install
 
 `install.sh` puts the program here:
 
-```text
+```
 /opt/openvox-gui/venv/bin/ovox
 /usr/local/bin/ovox          # symlink
 ```
@@ -38,9 +40,9 @@ These work in front of every command.
 | `--url`, `-u` | `OPENVOX_URL` | Base URL, for example `https://console.example.com:4567`. |
 | `--token`, `-t` | `OPENVOX_TOKEN` | Bearer token. Skips the saved login. |
 | `--output`, `-o` | `OPENVOX_OUTPUT` | `table` (default), `json`, `yaml`, or `csv`. |
-| `--no-verify` | | Do not check TLS. On the console itself the CLI normally uses the local CA at `/etc/puppetlabs/puppet/ssl/certs/ca.pem`. |
-| `--version`, `-V` | | Print the version and exit. |
-| `--help` | | Help for this command. |
+| `--no-verify` |  | Do not check TLS. On the console itself the CLI normally uses the local CA at `/etc/puppetlabs/puppet/ssl/certs/ca.pem`. |
+| `--version`, `-V` |  | Print the version and exit. |
+| `--help` |  | Help for this command. |
 
 Also read, not exposed as flags:
 
@@ -156,7 +158,7 @@ ovox infra settings set server.jvm.heap 8g --dry-run
 | `settings set KEY VALUE` | `--dry-run`. `--yes`, `-y`. |
 | `maintenance …` | Same commands as top-level `ovox maintenance`. |
 
-While **Settings → Cluster** is **clustered**, `tune` and `settings set` are refused. A local write would only touch the console. Change compiler and OpenVoxDB settings on those hosts. `settings show` can read remote files over Bolt. See [TUNING.md](TUNING.md).
+While **Settings → Cluster** is **clustered**, `tune` and `settings set` are refused. A local write would only touch the console. Change compiler and OpenVoxDB settings on those hosts. `settings show` can read remote files over Bolt. See [TUNING.md](CLI.md#infra).
 
 ## maintenance
 
@@ -175,7 +177,7 @@ ovox maintenance disable --yes
 | `disable` | `--yes`, `-y`. `--json`, `-j`. |
 | `on` / `off` | Hidden aliases of enable and disable. |
 
-Saying no to the prompt exits 0. The flag file is `/opt/openvox-gui/data/maintenance.flag`. See [maintenance/README.md](../maintenance/README.md).
+Saying no to the prompt exits 0. The flag file is `/opt/openvox-gui/data/maintenance.flag`. See [maintenance/README.md](../UPDATE.md#maintenance-page).
 
 ## token
 

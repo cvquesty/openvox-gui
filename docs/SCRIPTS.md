@@ -1,5 +1,7 @@
 # Script reference
 
+Every script the project ships: what it is for, the flags, the environment, the exit codes, and what it can break.
+
 Every executable the repository ships, and when a person should run it. Paths below are the **installed** copies under `/opt/openvox-gui` unless the script is only useful from a git checkout (the CI scripts).
 
 If a script has `--help`, that text wins over this page when they disagree. Many operational scripts must run as **root**.
@@ -24,8 +26,6 @@ Conventions in the examples: `console.example.com` is the GUI host, `<placeholde
 | Add or remove a local user | [scripts/manage_users.py](#scriptsmanage_userspy) |
 
 Helpers the GUI runs over Bolt (`hiera-list-remote.py` and friends) are at the bottom. You rarely type them yourself.
-
----
 
 ## install.sh
 
@@ -58,8 +58,6 @@ sudo ./install.sh -c install.conf
 
 Full walkthrough: [INSTALL.md](../INSTALL.md).
 
----
-
 ## scripts/update_local.sh
 
 **Purpose.** Upgrade an existing install from a git checkout on the console.
@@ -86,12 +84,9 @@ An unknown flag exits 1.
 
 ```bash
 cd /opt/src/openvox-gui
-git fetch origin --tags
-git checkout v3.15.0          # production. Use main only to test a dev build.
+git pull origin main
 sudo ./scripts/update_local.sh
 ```
-
----
 
 ## scripts/update_remote.sh
 
@@ -120,8 +115,6 @@ OPENVOX_DEPLOY_HOST=console.example.com OPENVOX_DEPLOY_USER=admin \
   ./scripts/update_remote.sh --yes
 ```
 
----
-
 ## scripts/deploy.sh
 
 **Purpose.** Copy a checkout into `/opt/openvox-gui`, rebuild the venv and frontend, refresh units, sudoers, and the Bolt plugin, restart the service.
@@ -142,8 +135,6 @@ OPENVOX_DEPLOY_HOST=console.example.com OPENVOX_DEPLOY_USER=admin \
 sudo ./scripts/deploy.sh /opt/src/openvox-gui
 ```
 
----
-
 ## scripts/bootstrap-openvox-gui-db.sh
 
 **Purpose.** Create the Postgres role `openvox_gui`, the database `openvox_gui`, the schema, and optionally a Spock mesh.
@@ -152,7 +143,7 @@ sudo ./scripts/deploy.sh /opt/src/openvox-gui
 
 **Synopsis.**
 
-```text
+```
 sudo ./scripts/bootstrap-openvox-gui-db.sh \
   --admin-dsn 'postgresql://postgres@db.example.com:5432/postgres' \
   --app-password "$OPENVOX_GUI_DB_APP_PASSWORD" \
@@ -179,8 +170,6 @@ Pass the superuser password in the environment or a prompt, not on a shared shel
 
 **Safety.** Superuser. Creates roles and databases. Do not point it at the `puppetdb` database.
 
----
-
 ## scripts/ensure-pg-client.sh
 
 **Purpose.** Make sure `pg_dump` and `psql` exist and are at least as new as the server. Backups fail without this on a Postgres console.
@@ -201,13 +190,11 @@ Pass the superuser password in the environment or a prompt, not on a shared shel
 
 **Safety.** Without `--check`, it may install a `postgresql-client` package.
 
----
-
 ## scripts/ensure-puppetdb-spock.sh
 
 **Purpose.** Grant `pg_replication_origin_*` to the replication role on the **puppetdb** database so Spock can apply on PostgreSQL 17.
 
-**When.** Once per OpenVoxDB member, not on the GUI database. [CLUSTERED_SHARED_DB.txt](CLUSTERED_SHARED_DB.txt) has the order.
+**When.** Once per OpenVoxDB member, not on the GUI database. [CLUSTERED_SHARED_DB.txt](install/clustered.md#two-databases) has the order.
 
 **Synopsis.** `sudo ./scripts/ensure-puppetdb-spock.sh [--role ROLE] [--db DB]`
 
@@ -219,8 +206,6 @@ Pass the superuser password in the environment or a prompt, not on a shared shel
 **Exit.** 64 on an unknown argument. Otherwise the `psql` exit code (`sudo -u postgres`).
 
 **Safety.** Root on the database host. Changes grants inside the named database.
-
----
 
 ## scripts/cluster-preflight.sh
 
@@ -239,13 +224,11 @@ Pass the superuser password in the environment or a prompt, not on a shared shel
 
 **Safety.** Read-only.
 
----
-
 ## scripts/estate-health-check.sh
 
 **Purpose.** Wider clustered checklist. Runs `cluster-preflight.sh` and looks at the Bolt user, the ENC plugin, and related files.
 
-**When.** After a new console joins the estate. See [ESTATE_HEALTH.md](ESTATE_HEALTH.md).
+**When.** After a new console joins the estate. See [ESTATE_HEALTH.md](install/clustered.md#after-install).
 
 **Synopsis.** `sudo ./scripts/estate-health-check.sh`
 
@@ -256,8 +239,6 @@ Pass the superuser password in the environment or a prompt, not on a shared shel
 **Exit.** 0 or 1.
 
 **Safety.** Mostly reads. It may call `bolt inventory show`.
-
----
 
 ## scripts/bootstrap-compiler.sh
 
@@ -279,8 +260,6 @@ sudo -u bolt bolt script run /opt/openvox-gui/scripts/bootstrap-compiler.sh \
   --project /etc/puppetlabs/bolt
 ```
 
----
-
 ## scripts/bootstrap-compiler-enc.sh
 
 **Purpose.** Install `enc.py` on a compiler, write `/etc/sysconfig/openvox-enc`, drop in a puppetserver unit snippet, and set `external_nodes` in `puppet.conf`.
@@ -289,7 +268,7 @@ sudo -u bolt bolt script run /opt/openvox-gui/scripts/bootstrap-compiler.sh \
 
 **Synopsis.**
 
-```text
+```
 sudo ./scripts/bootstrap-compiler-enc.sh \
   --api-base https://console.example.com:4567 \
   [--enc-src PATH] [--enc-dest PATH] [--sysconfig PATH] \
@@ -310,8 +289,6 @@ sudo ./scripts/bootstrap-compiler-enc.sh \
 
 **Safety.** Root. `--restart` interrupts compiles for a moment.
 
----
-
 ## scripts/enable-console-orchestration.sh
 
 **Purpose.** Idempotent OpenBolt + `openvox_enc` + inventory on a dedicated console.
@@ -325,8 +302,6 @@ sudo ./scripts/bootstrap-compiler-enc.sh \
 **Exit.** 1 if not root or `bolt` is not on `PATH`.
 
 **Safety.** Root. Creates the `bolt` user and SSH keys and rewrites Bolt project files via the helpers below.
-
----
 
 ## scripts/install-openvox-enc-plugin.sh
 
@@ -349,8 +324,6 @@ sudo ./scripts/bootstrap-compiler-enc.sh \
 
 **Safety.** Root for the module install. The module ends up `root:bolt`.
 
----
-
 ## scripts/fix-console-bolt-inventory.sh
 
 **Purpose.** Replace `/etc/puppetlabs/bolt/inventory.yaml` with the dedicated-console ENC stanza.
@@ -363,8 +336,6 @@ sudo ./scripts/bootstrap-compiler-enc.sh \
 
 **Safety.** Root. Overwrites the inventory file.
 
----
-
 ## scripts/apply-singleton-bolt-layout.sh
 
 **Purpose.** All-in-one inventory: local transport for this host, ENC plugin for the rest, plus `bolt-project.yaml`.
@@ -376,8 +347,6 @@ sudo ./scripts/bootstrap-compiler-enc.sh \
 **Flags.** None.
 
 **Safety.** Root. Overwrites Bolt project files.
-
----
 
 ## scripts/seed-bolt-known-hosts.sh
 
@@ -395,8 +364,6 @@ sudo ./scripts/bootstrap-compiler-enc.sh \
 
 **Safety.** Root. Appends to `known_hosts`. Review the file if a node was rebuilt and the key changed; an old line will still be there.
 
----
-
 ## scripts/ensure-sudoers.sh
 
 **Purpose.** Write `/etc/sudoers.d/openvox-gui-users` and check it with `visudo -cf`. The previous file is backed up.
@@ -411,9 +378,7 @@ sudo ./scripts/bootstrap-compiler-enc.sh \
 
 **Exit.** 1 if those are missing or `visudo` rejects the file. A rejected file is not installed.
 
-**Safety.** Root. One sudoers drop-in, not the whole sudoers file. Policy: [SUDOERS.md](SUDOERS.md).
-
----
+**Safety.** Root. One sudoers drop-in, not the whole sudoers file. Policy: [SUDOERS.md](../SECURITY.md#service-user).
 
 ## scripts/r10k-deploy.sh
 
@@ -427,8 +392,6 @@ sudo ./scripts/bootstrap-compiler-enc.sh \
 
 **Safety.** Root. This really deploys code into the live codedir.
 
----
-
 ## scripts/r10k-stage-activate.sh
 
 **Purpose.** `stage` runs r10k into a staging codedir. `activate` promotes that tree to the live codedir so compilers flip together.
@@ -437,7 +400,7 @@ sudo ./scripts/bootstrap-compiler-enc.sh \
 
 **Synopsis.**
 
-```text
+```
 sudo ./scripts/r10k-stage-activate.sh stage [environment] [-pv]
 sudo ./scripts/r10k-stage-activate.sh activate [environment]
 ```
@@ -455,8 +418,6 @@ sudo ./scripts/r10k-stage-activate.sh activate [environment]
 **Exit.** 127 if r10k is missing. 64 on bad arguments.
 
 **Safety.** Root on the **compiler**. Moves code directories.
-
----
 
 ## scripts/sync-openvox-repo.sh
 
@@ -490,8 +451,6 @@ sudo ./scripts/r10k-stage-activate.sh activate [environment]
 sudo ./scripts/sync-openvox-repo.sh --from-config --quiet
 ```
 
----
-
 ## scripts/ca-reject-csr.sh
 
 **Purpose.** Delete one pending CSR, or fall through to `puppetserver ca clean`.
@@ -504,8 +463,6 @@ sudo ./scripts/sync-openvox-repo.sh --from-config --quiet
 
 **Safety.** Destructive for that one pending request. It will not accept `..` or a path.
 
----
-
 ## scripts/manage_users.py
 
 **Purpose.** Create, list, and delete local GUI users in the application database, without the website.
@@ -514,7 +471,7 @@ sudo ./scripts/sync-openvox-repo.sh --from-config --quiet
 
 **Synopsis.**
 
-```text
+```
 sudo /opt/openvox-gui/venv/bin/python /opt/openvox-gui/scripts/manage_users.py \
   add USER [--role admin|operator|certops|viewer]
 sudo .../manage_users.py list
@@ -527,8 +484,6 @@ sudo .../manage_users.py remove USER
 **Exit.** 1 if the passwords do not match, the user is missing, or creation fails.
 
 **Safety.** Root (it needs the database and the secret key). `remove` deletes the account.
-
----
 
 ## scripts/enc.py
 
@@ -549,8 +504,6 @@ sudo .../manage_users.py remove USER
 **Exit.** 1 if you forget the certname. If every GUI URL fails, the script still prints an empty `production` classification and exits 0, so compiles continue. Check puppetserver logs when nodes land in the wrong environment.
 
 **Safety.** Read-only against the GUI. A wrong `OPENVOX_GUI_API_BASE` classifies every node as empty production.
-
----
 
 ## scripts/wait_for_gui.py
 
@@ -574,7 +527,7 @@ sudo .../manage_users.py remove USER
 
 **Synopsis.**
 
-```text
+```
 backup-root-helper.py read PATH
 backup-root-helper.py list PATH
 backup-root-helper.py write PATH MODE OWNER
@@ -585,8 +538,6 @@ File bytes travel on stdout (`read`) or stdin (`write`). Do not pass a passphras
 **Exit.** 0 ok. 2 denied. 3 not found. 4 the path is a directory (`read` should have been `list`). 64 usage.
 
 **Safety.** Refuses to run as root unless the script itself is root-owned, not a symlink, and not writable by others. `backup.conf` and `.credentials` are denied. The service user cannot read this file; that is intentional.
-
----
 
 ## scripts/generate_fleet_health_report.py
 
@@ -608,8 +559,6 @@ File bytes travel on stdout (`read`) or stdin (`write`). Do not pass a passphras
 
 **Safety.** Read-only against the API. `--email` sends mail if the host can.
 
----
-
 ## scripts/generate_bolt_token.py
 
 **Purpose.** Prints a random token and tells you where a token file would go.
@@ -619,8 +568,6 @@ File bytes travel on stdout (`read`) or stdin (`write`). Do not pass a passphras
 **Synopsis.** `python3 scripts/generate_bolt_token.py --username USER --name NAME [--expires never|30d|90d|1y]`
 
 **Safety.** Harmless to the database, misleading if you trust the banner. Do not treat the printed value as a working credential.
-
----
 
 ## scripts/pick_ca_server.py
 
@@ -633,8 +580,6 @@ File bytes travel on stdout (`read`) or stdin (`write`). Do not pass a passphras
 **Exit.** 0. Prints nothing if it cannot pick a safe name.
 
 **Safety.** Read-only.
-
----
 
 ## Remote helpers (Bolt runs these on other hosts)
 
@@ -649,8 +594,6 @@ The GUI ships these and runs them with `bolt script run`. They print JSON on std
 
 **Safety.** Read-only. They do not deploy code.
 
----
-
 ## Release and CI scripts
 
 These belong on a developer checkout, not on a production console. They do not take a hostname.
@@ -659,7 +602,7 @@ These belong on a developer checkout, not on a production console. They do not t
 
 Propagates the root `VERSION` file to the frontend, ovox, and doc headers.
 
-```text
+```
 ./scripts/bump-version.sh next | --next | --promote <pre-release> | <new-version>
 ```
 
@@ -671,7 +614,7 @@ Propagates the root `VERSION` file to the frontend, ovox, and doc headers.
 
 The arithmetic behind the bump script and the CI guard.
 
-```text
+```
 python3 scripts/dev_version.py guard [--repo PATH] [--remote NAME]
 python3 scripts/dev_version.py next [--repo PATH] [--remote NAME]
 python3 scripts/dev_version.py assert-writable --version VER [--repo PATH] [--remote NAME]
@@ -729,9 +672,7 @@ Runs quality, secret scan, ruff, pytest, frontend tests, `tests/shell/run.sh`, a
 
 **Flags.** None. **Environment.** `PYTHON`.
 
-This is the closest thing to "what GitHub will say." Map: [TESTING.md](TESTING.md).
-
----
+This is the closest thing to "what GitHub will say." Map: [TESTING.md](../SECURITY.md#how-the-project-tests).
 
 ## Agent bootstrap scripts
 
@@ -749,8 +690,8 @@ This is the closest thing to "what GitHub will say." Map: [TESTING.md](TESTING.m
 | `--ca-server` | `CA_SERVER` | CA. On a clustered estate this is the CA VIP, not the compiler. |
 | `--pkg-repo-url` | `PKG_REPO_URL` | Mirror base URL. |
 | `--version` | `OPENVOX_VERSION` | `8` or `9`. |
-| `--puppet-service-ensure` | | `running` or `stopped`. |
-| `--puppet-service-enable` | | Whether the service is enabled. |
+| `--puppet-service-ensure` |  | `running` or `stopped`. |
+| `--puppet-service-enable` |  | Whether the service is enabled. |
 
 Trailing `main:`, `server:`, `custom_attributes:`, and `extension_requests:` arguments are written into the agent config the same way the classic Puppet installer did.
 
@@ -769,8 +710,6 @@ Windows agent. Parameters: `-Server`, `-CaServer`, `-PkgRepoUrl`, `-OpenVoxVersi
 
 **Safety.** Run from an elevated PowerShell. Installs an MSI and imports the CA into the machine store.
 
----
-
 ## tests/shell and the plugin test runner
 
 Not for production.
@@ -782,8 +721,6 @@ Not for production.
 | `bolt-plugin/bin/run-tests` | Ruby tests for `openvox_enc`. `--ruby PATH`, `-h`. |
 
 `./scripts/run-ci-local.sh` runs the suite that matters.
-
----
 
 ## maintenance/ (no shell scripts)
 

@@ -2,7 +2,7 @@
 
 # 🦊 OpenVox GUI
 
-**A web-based management interface for OpenVox/Puppet infrastructure**
+**A web-based management interface for OpenVox**
 
 [![Version](https://img.shields.io/badge/version-3.15.1--dev.5-orange?style=for-the-badge)](https://github.com/cvquesty/openvox-gui/releases)
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue?style=for-the-badge)](LICENSE)
@@ -42,7 +42,7 @@ OpenVox GUI is like a dashboard for your car, but for your servers. If you use O
 `ovox` is a full-featured, noun-verb style command-line client (think `gh`, `kubectl`, or `git`). It is a **core subsystem** of OpenVox GUI — not an afterthought:
 
 - `ovox nodes list --status failed`, `ovox certs sign web01.example.com`, `ovox pql '...'`, `ovox infra health`, `ovox token generate`
-- Ships automatically with the GUI and symlinked at `/usr/local/bin/ovox` (exact Puppet/OpenVox convention)
+- Ships with the GUI and is linked at `/usr/local/bin/ovox`
 - Thin client: talks to the same FastAPI backend as the web UI
 - Ideal for operators, scripts, CI/CD, and anyone who lives in the terminal
 - Full support for long-lived service tokens, dynamic Bolt inventory via `openvox_enc`, and infrastructure tuning
@@ -60,24 +60,18 @@ See the **[ovox command reference](docs/CLI.md)** for every command that ships t
 
 ## 🚀 Quick Start
 
-> **Most common path = all-in-one:** install OpenVox GUI **on your OpenVox Server** (same host as the compiler, the CA, and the agent). That is what Quick Start and `install.sh` optimize for.
-> A **dedicated console** and a **clustered / multi-datacenter** estate are supported too. Pick one in [INSTALL.md](INSTALL.md#choose-a-topology).
+> **Most common path = all-in-one:** install OpenVox GUI **on your OpenVox Server** (same host as the compiler, the CA, and the agent).
+> A **dedicated console** and a **clustered** estate are supported too. Pick one in [INSTALL.md](INSTALL.md).
 
-If you just want to get up and running quickly, log in to your OpenVox Server and run:
+Production installs use the latest stable tag, **v3.15.0**. `main` is the development line.
 
 ```bash
-# Clone the repository
-git clone https://github.com/cvquesty/openvox-gui.git
+git clone --branch v3.15.0 --depth 1 https://github.com/cvquesty/openvox-gui.git
 cd openvox-gui
-
-# Run the installer (it will ask you questions)
 sudo ./install.sh
-
-# Open your web browser and go to:
-# https://your-server-name:4567
 ```
 
-That's it! For detailed installation instructions, see the [Installation Guide](INSTALL.md).
+Then open `https://openvox.example.com:4567` (or `http://` if TLS is still off). The walkthrough is [docs/install/all-in-one.md](docs/install/all-in-one.md). The same guides are published at <https://openvoxgui.org/docs/>.
 
 ## 📚 Documentation
 
@@ -85,19 +79,23 @@ The full map, with every guide and reference page, is **[docs/README.md](docs/RE
 
 | Doc | Contents |
 |-----|----------|
-| **[docs/README.md](docs/README.md)** | **Index** — start here |
-| **[docs/STATUS.md](docs/STATUS.md)** | Current stable, what 3.15.0 added |
-| **[docs/FEATURES.md](docs/FEATURES.md)** | Page-by-page feature inventory |
-| [INSTALL.md](INSTALL.md) | Three topologies: all-in-one, dedicated console, clustered |
-| [UPDATE.md](UPDATE.md) | Upgrades and maintenance windows |
-| [docs/CONFIGURATION.md](docs/CONFIGURATION.md) | `.env` settings and defaults |
-| [docs/CLI.md](docs/CLI.md) | `ovox` command reference |
+| **[docs/README.md](docs/README.md)** | Getting started |
+| [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) | What the host needs |
+| [INSTALL.md](INSTALL.md) | Choose all-in-one, dedicated console, or clustered |
+| [docs/install/](docs/install/all-in-one.md) | Walkthroughs, firewall, TLS, unattended, verify, uninstall |
+| [UPDATE.md](UPDATE.md) | Upgrade. Production checks out the stable tag |
+| [docs/CONFIGURATION.md](docs/CONFIGURATION.md) | `/opt/openvox-gui/config/.env` |
+| [docs/CLI.md](docs/CLI.md) | `ovox` |
 | [docs/SCRIPTS.md](docs/SCRIPTS.md) | Every script |
-| [docs/BOLT.md](docs/BOLT.md) | OpenBolt and the ENC inventory plugin |
-| [docs/BACKUP.md](docs/BACKUP.md) | Encrypted backup and restore |
-| [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | Common failures |
-| [CHANGELOG.md](CHANGELOG.md) | Full version history |
-| [SECURITY.md](SECURITY.md) | Vulnerability reporting |
+| [docs/BOLT.md](docs/BOLT.md) | OpenBolt |
+| [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md) | Roles, local accounts, LDAP |
+| [docs/BACKUP.md](docs/BACKUP.md) | Backup and restore |
+| [docs/FEATURES.md](docs/FEATURES.md) | What each page does |
+| [docs/PROVISIONING.md](docs/PROVISIONING.md) | VMware provisioning |
+| [docs/INSTALLER.md](docs/INSTALLER.md) | Agent package mirror |
+| [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | When it is already broken |
+| [SECURITY.md](SECURITY.md) | Supported versions and reporting |
+| [CHANGELOG.md](CHANGELOG.md) | Version history |
 
 ## ✨ Main Features
 

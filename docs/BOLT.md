@@ -1,31 +1,39 @@
-# OpenBolt on the console
+# OpenBolt
 
-OpenVox GUI runs orchestration through **OpenBolt** (the open-source Bolt the OpenVox project ships). The website page is **Infrastructure → Orchestration**. The same work can be done from a shell on the console with the `bolt` command.
+Orchestration from the console. How targets are chosen, which SSH key is used, and when Bolt is the wrong tool.
 
-You need the **admin** or **operator** role. Viewers do not see the page.
+OpenVox GUI runs orchestration through **OpenBolt**, the Bolt the OpenVox project ships. The page is **Infrastructure → Orchestration**. You can do the same work from a shell on the console with the `bolt` command. There is no `ovox bolt` command. The CLI for OpenBolt is `bolt`.
 
-## What gets installed
+You need **admin** or **operator**. Viewers do not see the page.
 
-`install.sh` turns this on when `CONFIGURE_BOLT=true`, which is the default even though `install.conf.example` does not mention the key.
+## What install adds
+
+`CONFIGURE_BOLT=true` is the default, even though `install.conf.example` never mentions it.
 
 | Piece | Where it lands |
 | --- | --- |
-| OpenBolt package | The console (the `openbolt` package, when the installer can find it) |
-| `bolt` user | Local account that owns SSH keys |
+| OpenBolt package | On the console, when the installer can find the `openbolt` package |
+| `bolt` user | Owns the SSH key |
 | Project | `/etc/puppetlabs/bolt` |
-| Private key | `/etc/puppetlabs/bolt/id_bolt`, or `id_bolt_ed25519` when that file exists |
-| Inventory plugin | `/etc/puppetlabs/bolt/modules/openvox_enc` (`root:bolt`) |
+| Private key | `id_bolt`, or `id_bolt_ed25519` when that file exists |
+| Inventory plugin | `/etc/puppetlabs/bolt/modules/openvox_enc` |
 | Plugin source | `/opt/openvox-gui/bolt-plugin` |
 
-All-in-one installs use a **local** transport for this host plus the ENC plugin for everyone else (`scripts/apply-singleton-bolt-layout.sh`).
+All-in-one uses a local transport for this host and the ENC plugin for everyone else. A dedicated console uses SSH as `bolt`. Targets must authorize that key. The usual profile in a control repo is `profiles::base::bolt_user`.
 
-A dedicated console uses SSH as `bolt` (`scripts/enable-console-orchestration.sh` and `scripts/fix-console-bolt-inventory.sh`). Targets must authorize that key. The usual profile name in a control repo is `profiles::base::bolt_user`.
+On the current development line the GUI prefers `id_bolt_ed25519` when that file exists (owner `root:bolt`, mode `0640`), and otherwise uses `id_bolt`, which `install.sh` creates. Keep the old key until every host trusts the new one. Backups include both. An explicit path in `OPENVOX_GUI_BOLT_PRIVATE_KEY` wins over both.
 
-## The inventory plugin
+```bash
+python3 /opt/openvox-gui/backend/app/bolt_key.py key
+```
 
-`openvox_enc` asks the GUI for targets. You classify nodes in **Classification & Code → Classification**. Bolt reads them live. You do not keep a second list of hostnames.
+That prints the path the next run will use.
 
-The plugin calls `GET /api/enc/inventory/bolt`. From the console's own loopback that route accepts a local call. From anywhere else it needs a service token.
+## Targets come from the ENC
+
+You do not keep a second list of hostnames. Classify nodes under **Classification**, and the `openvox_enc` plugin asks the GUI for them.
+
+From the console's own loopback that route accepts a local call. From anywhere else it needs a token:
 
 ```bash
 ovox token generate --user bolt --name "bolt inventory" --expires 0 --role bolt
@@ -33,7 +41,9 @@ sudo chown bolt:bolt /etc/puppetlabs/bolt/.bolt_token
 sudo chmod 600 /etc/puppetlabs/bolt/.bolt_token
 ```
 
-A typical stanza (the installer writes one for you):
+Do not use `scripts/generate_bolt_token.py` for this. It prints a token and does not register it, so OpenBolt will reject it.
+
+A typical stanza, which the installer writes for you:
 
 ```yaml
 groups:
@@ -45,113 +55,59 @@ groups:
         transport: ssh
 ```
 
-| Parameter | Default | Meaning |
-| --- | --- | --- |
-| `api_url` | `https://localhost:4567` | This console. |
-| `token_file` | `/etc/puppetlabs/bolt/.bolt_token` | File containing the raw token. Prefer this over pasting `api_token`. |
-| `api_token` | none | Raw token. Easy to leak into logs. Use `token_file`. |
-| `group` | all groups | Limit to one ENC group name. |
-| `transport` | `ssh` | Transport stamped on each target. |
-| `ssl_verify` | `false` | The plugin does not check the GUI certificate unless you set this to true. On a production console, set it true once the GUI certificate is one the `bolt` user trusts. |
-| `run_as` | unset | Optional user on the target. Leave unset. The Orchestration page adds `sudo` when you ask it to. |
-| `run_as_command` | unset | Only used together with `run_as`. |
+`ssl_verify` defaults to false in the plugin. On a production console, set it true once the `bolt` user trusts the GUI certificate. Prefer `token_file` over pasting `api_token` into the YAML.
 
-Check that it resolves:
+Check it:
 
 ```bash
 sudo -u bolt bolt inventory show --project /etc/puppetlabs/bolt
 ```
 
-You should see certnames from the classifier, not an authentication error. A 401 means the token file is missing, empty, or owned by the wrong user.
-
-Plugin source and its unit tests: [bolt-plugin/README.md](../bolt-plugin/README.md).
-
-```bash
-bolt-plugin/bin/run-tests
-bolt-plugin/bin/run-tests --ruby /opt/puppetlabs/puppet/bin/ruby
-```
+Certnames from the classifier mean it worked. A 401 means the token file is missing, empty, or owned by the wrong user.
 
 ## Run something
 
-From the website: **Infrastructure → Orchestration**. Pick a command, a task, or a plan. Targets can be an ENC group. One click, one run. The result stays in the execution history.
+From the website, pick a command, a task, or a plan. Targets can be an ENC group. One click is one run. If a result tab makes it look like the command ran three times, you are on a build from before that fix. Upgrade, and confirm you only see one execution in the history.
 
-From the shell, on the console:
+From the shell, on the console, `webservers` here is an ENC group name:
 
 ```bash
 sudo -u bolt bolt command run uptime --targets webservers --project /etc/puppetlabs/bolt
-sudo -u bolt bolt task run package --targets web01.example.com name=vim action=status --project /etc/puppetlabs/bolt
-sudo -u bolt bolt plan run facts --targets web01.example.com --project /etc/puppetlabs/bolt
 ```
 
-`webservers` in that example is an ENC group name, not a hostname you typed into YAML.
+**Run OpenVox** on a single node is the button on that node's page. Exit code 2 is a successful apply with changes. Exit code 0 is a successful apply with no changes.
 
-**Run OpenVox** on a single node is the button on that node's detail page. It runs the agent. Exit code **2** means the agent applied changes and succeeded. Exit code 0 means nothing changed. Anything else is a failure.
-
-Privileged commands: the page can prefix `sudo`. On the targets, the `bolt` user needs a sudoers rule that does not demand a TTY (CIS defaults often do). The shape of that rule, and how to tighten it later, is [SUDOERS.md](SUDOERS.md).
-
-## Which private key
-
-The inventory is regenerated from settings, not from a key path you typed once.
-
-1. `OPENVOX_GUI_BOLT_PRIVATE_KEY`, if you set a full path.
-2. Otherwise `$OPENVOX_GUI_BOLT_DIR/id_bolt_ed25519` when that file exists.
-3. Otherwise `$OPENVOX_GUI_BOLT_DIR/id_bolt`, which `install.sh` creates.
-
-Defaults and the one-liner the scripts use live in `backend/app/bolt_key.py`:
-
-```bash
-python3 /opt/openvox-gui/backend/app/bolt_key.py key
-```
-
-To move a console to ED25519: create `id_bolt_ed25519` as `root:bolt` mode `0640`, put the public half on the hosts, and leave `id_bolt` until every host trusts the new key. Backups include both. The table of variables is in [INSTALL.md](../INSTALL.md#bolt-ssh-key) and [CONFIGURATION.md](CONFIGURATION.md).
+Privileged commands can be prefixed with `sudo` from the page. On the targets, the `bolt` user needs a sudoers rule that does not demand a TTY. Hardened images often demand one, and the symptom is `sudo: sorry, you must have a tty`.
 
 ## Known hosts
 
-The first SSH to a new node fails if host-key checking is on and the key is unknown. After the fleet exists:
+The first SSH to a new node fails when host-key checking is on and the key is unknown.
 
 ```bash
 sudo /opt/openvox-gui/scripts/seed-bolt-known-hosts.sh
 ```
 
-That appends `ssh-keyscan` results to `/home/bolt/.ssh/known_hosts`. Re-run it when you add a batch of nodes. It needs the `bolt` user and a working OpenVoxDB certificate on this host.
+That appends `ssh-keyscan` results to `/home/bolt/.ssh/known_hosts`. Run it again when you add a batch of nodes. An old line for a rebuilt host stays until you remove it.
 
 ## Code deploy uses Bolt too
 
-On a clustered console, **Classification & Code → Code Deployment** does not run r10k locally. It uploads `scripts/r10k-stage-activate.sh` and runs it as root on each compiler, over Bolt. The upload lands in `/home/bolt/.bolt/tmp` because many sites mount `/tmp` with `noexec`.
+On a clustered console, code deployment does not run r10k locally. It uploads `scripts/r10k-stage-activate.sh` and runs it as root on each compiler. The upload lands in `/home/bolt/.bolt/tmp` because `/tmp` is often mounted `noexec`. Compilers need that directory, r10k, and an `r10k.yaml`.
 
-Compilers need that directory, r10k, and an `r10k.yaml`. First-time setup is `scripts/bootstrap-compiler.sh`, usually with `bolt script run`. Details are in [INSTALL.md](../INSTALL.md#what-a-separate-console-needs) and [SCRIPTS.md](SCRIPTS.md).
+## When the inventory is wrong
+
+`fix-console-bolt-inventory.sh` rewrites the inventory for a dedicated console, after a timestamped backup. `apply-singleton-bolt-layout.sh` does the all-in-one layout. Both overwrite the file. Read them in the [script reference](SCRIPTS.md) before you run them on a console where someone hand-edited the YAML.
+
+`Unknown plugin: 'openvox_enc'` means the module directory is empty. A current installer copies `bolt-plugin` into the install tree and installs the module as `root:bolt`. Repair without a reinstall:
+
+```bash
+sudo /opt/openvox-gui/scripts/install-openvox-enc-plugin.sh --require
+```
 
 ## When Bolt is the wrong tool
 
 | Job | Use |
 | --- | --- |
-| Sign a certificate | **Infrastructure → Certificate Authority**, or `ovox certs sign` |
-| Classify a node | **Classification & Code → Classification** |
-| Install the agent on a new VM you are building in vCenter | **Infrastructure → Provisioning** |
-| Install the agent by hand | **Infrastructure → Agent Install** |
-
-There is no `ovox bolt` command. The CLI for OpenBolt is `bolt` itself.
-
-## If inventory is empty or wrong
-
-1. `ovox whoami` on the console, then `sudo -u bolt bolt inventory show --project /etc/puppetlabs/bolt`.
-2. Read `/etc/puppetlabs/bolt/inventory.yaml`. A dedicated console should point at `openvox_enc`, not a hand-written host list you forgot to update.
-3. Rebuild the console stanza (this **overwrites** the file, after a timestamped backup):
-
-   ```bash
-   sudo /opt/openvox-gui/scripts/fix-console-bolt-inventory.sh
-   ```
-
-   All-in-one layout instead:
-
-   ```bash
-   sudo /opt/openvox-gui/scripts/apply-singleton-bolt-layout.sh
-   ```
-
-4. Confirm the service user can `sudo` the Bolt wrappers. [SUDOERS.md](SUDOERS.md).
-5. On a new console that skipped Bolt during install:
-
-   ```bash
-   sudo /opt/openvox-gui/scripts/enable-console-orchestration.sh
-   sudo /opt/openvox-gui/scripts/install-openvox-enc-plugin.sh --require
-   ```
+| Sign a certificate | Certificate Authority, or `ovox certs sign` |
+| Classify a node | Classification |
+| Build a VMware guest and enroll it | Provisioning |
+| Install the agent by hand | Agent Install |

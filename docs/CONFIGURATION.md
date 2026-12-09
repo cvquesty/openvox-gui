@@ -1,8 +1,10 @@
 # Configuration reference
 
+One file holds the running configuration. These are the defaults, the ports, and the four roles.
+
 OpenVox GUI has **one production config file**:
 
-```text
+```
 /opt/openvox-gui/config/.env
 ```
 
@@ -12,7 +14,7 @@ Environment variables **win** over the file. Both win over the built-in defaults
 
 There is a second file for estate shape, not for these settings:
 
-```text
+```
 /opt/openvox-gui/data/cluster_config.json
 ```
 
@@ -24,7 +26,7 @@ The `ovox` CLI has its own small files in the home directory of whoever runs it.
 
 `install.sh` writes `openvox-gui.service` with:
 
-```text
+```
 uvicorn ... --host <APP_HOST> --port <APP_PORT> --workers <UVICORN_WORKERS>
 ```
 
@@ -52,7 +54,7 @@ Also open the new port in the firewall. `install.sh` opens `APP_PORT/tcp` when `
 
 ## Application settings
 
-Defaults below are what the process uses when `.env` and the environment are silent. `install.sh` writes many of these explicitly, so a fresh install may not match a blank default. The installer answer file is [install.conf.example](../install.conf.example). Its keys are the install-time names (`APP_PORT`). The running service uses the `OPENVOX_GUI_` names.
+Defaults below are what the process uses when `.env` and the environment are silent. `install.sh` writes many of these explicitly, so a fresh install may not match a blank default. The installer answer file is [install.conf.example](install/unattended.md). Its keys are the install-time names (`APP_PORT`). The running service uses the `OPENVOX_GUI_` names.
 
 | Setting (`OPENVOX_GUI_…`) | Default | What it does |
 | --- | --- | --- |
@@ -88,7 +90,7 @@ Defaults below are what the process uses when `.env` and the environment are sil
 | `DATA_DIR` | `/opt/openvox-gui/data` | SQLite file, backups, cluster JSON, maintenance flag. |
 | `LOG_DIR` | `/opt/openvox-gui/logs` | Application logs (journald is still the first place to look). |
 | `BOOTSTRAP_TOKEN` | empty | If set, agent install-script routes require this token. |
-| `INSTALLER_IP_ALLOWLIST` | empty | CIDRs allowed to fetch install scripts. See [etc/README.md](../etc/README.md). |
+| `INSTALLER_IP_ALLOWLIST` | empty | CIDRs allowed to fetch install scripts. See [etc/README.md](INSTALLER.md#limit-who-can-fetch-the-script). |
 | `HTTP_PROXY` / `HTTPS_PROXY` | empty | Outbound proxy for the GUI process. |
 | `NO_PROXY` | localhost, RFC1918, `*.local` | Hosts that skip the proxy. |
 | `DEPLOY_WEBHOOK_SECRET` | empty | HMAC secret for `POST /api/deploy/webhook`. Empty means the webhook returns 503. |
@@ -130,7 +132,7 @@ Defaults below are what the process uses when `.env` and the environment are sil
 | `OPENVOX_GUI_PKG_REPO_URL` | empty | Public URL advertised to agents. |
 | `OPENVOX_GUI_MIRROR_ARCHES` | empty | Arch filter for the mirror. |
 | `OPENVOX_GUI_PG_BINDIR` | empty | Directory of `pg_dump` / `psql` when the newest client is not on `PATH`. |
-| `OPENVOX_GUI_DB_BACKEND` | `sqlite` if unset | **Installer only.** SQLite is the right choice for one console. Set `postgresql` when consoles share a database. `install.conf.example` sets `postgresql` and leaves the DSN and app password empty, so that file does not create a database until you fill them in. |
+| `OPENVOX_GUI_DB_BACKEND` | `sqlite` if unset | **Installer only.** `install.conf.example` sets `postgresql`. Copying that file without a DSN does not create a database; see [INSTALL.md](../INSTALL.md). |
 | `OPENVOX_GUI_UVICORN_WORKERS` | `2` | Install and update scripts. Not a runtime setting by itself. |
 | `OPENVOX_GUI_API_BASE` | `https://localhost:4567` | On **compilers**, for `enc.py`. Comma-separated URLs are tried in order. |
 
@@ -188,7 +190,7 @@ GUI users have one of four roles. Set them in **Settings → User Manager** or w
 | **certops** | Read the console, plus revoke and clean agent certificates. Cannot sign. |
 | **viewer** | Read dashboards, reports, and explorers. The sidebar hides Orchestration, Code Deployment, Agent Install, Provisioning, Hiera files, and both Settings pages. |
 
-LDAP checks the password. It does **not** assign these roles. A new LDAP user gets the default role (`viewer`, or `certops` if you set that). Promote people in User Manager. Details: [LDAP.md](LDAP.md).
+LDAP checks the password. It does **not** assign these roles. A new LDAP user gets the default role (`viewer`, or `certops` if you set that). Promote people in User Manager. Details: [LDAP.md](AUTHENTICATION.md).
 
 Service tokens (for OpenBolt and scripts) are a separate list: `admin`, `operator`, `viewer`, `bolt`, `bolt-inventory-readonly`, `service`. Create them with `ovox token generate`. The raw token is shown once.
 
@@ -205,7 +207,7 @@ Service tokens (for OpenBolt and scripts) are a separate list: `admin`, `operato
 | `/opt/openvox-gui/data/maintenance.json` | Message, ETA, who turned maintenance on. |
 | `/opt/openvox-gui/etc/installer-ip-allowlist.txt` | Optional CIDR list for the agent install URL. |
 | `/opt/openvox-gui/etc/allowed-environments.txt` | Optional r10k environment allow-list. |
-| `/etc/sudoers.d/openvox-gui-users` | Commands the service user may run. See [SUDOERS.md](SUDOERS.md). |
+| `/etc/sudoers.d/openvox-gui-users` | Commands the service user may run. See [SUDOERS.md](../SECURITY.md#service-user). |
 
 ## Related pages
 

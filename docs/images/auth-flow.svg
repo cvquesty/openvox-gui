@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 260" role="img" aria-labelledby="auth-title auth-desc">
+  <title id="auth-title">Sign-in flow</title>
+  <desc id="auth-desc">LDAP checks the password. The role is stored in OpenVox GUI. A local admin account still works when the directory is down.</desc>
+  <rect width="960" height="260" fill="#F7F8FA"/>
+  <text x="24" y="34" fill="#08275C" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="18" font-weight="700">Sign-in: directory proves the password, the console owns the role</text>
+  <g font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#08275C">
+    <rect x="24" y="64" width="160" height="64" rx="10" fill="#E8F1FE" stroke="#0D6EFD" stroke-width="2"/>
+    <text x="104" y="92" text-anchor="middle" font-weight="700">Username</text>
+    <text x="104" y="110" text-anchor="middle" fill="#5C6470" font-size="12">and password</text>
+    <rect x="240" y="64" width="180" height="64" rx="10" fill="#FFFFFF" stroke="#0D6EFD" stroke-width="2"/>
+    <text x="330" y="92" text-anchor="middle" font-weight="700">Known user?</text>
+    <text x="330" y="110" text-anchor="middle" fill="#5C6470" font-size="12">local or ldap</text>
+    <rect x="480" y="40" width="200" height="56" rx="10" fill="#E8F1FE" stroke="#0D6EFD" stroke-width="2"/>
+    <text x="580" y="73" text-anchor="middle" font-weight="700">Local bcrypt hash</text>
+    <rect x="480" y="112" width="200" height="56" rx="10" fill="#E8F1FE" stroke="#0D6EFD" stroke-width="2"/>
+    <text x="580" y="145" text-anchor="middle" font-weight="700">LDAP or AD bind</text>
+    <rect x="740" y="64" width="196" height="80" rx="10" fill="#0D6EFD"/>
+    <text x="838" y="96" text-anchor="middle" fill="#FFFFFF" font-weight="700">Role in the GUI</text>
+    <text x="838" y="116" text-anchor="middle" fill="#FFFFFF" font-size="12">admin, operator,</text>
+    <text x="838" y="132" text-anchor="middle" fill="#FFFFFF" font-size="12">certops, or viewer</text>
+  </g>
+  <g stroke="#0D6EFD" stroke-width="2" fill="none">
+    <path d="M184 96 H240"/>
+    <path d="M420 84 H480"/>
+    <path d="M420 108 H450 V140 H480"/>
+    <path d="M680 68 H710 V104 H740"/>
+    <path d="M680 140 H710 V104 H740"/>
+  </g>
+  <text x="24" y="220" fill="#5C6470" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12">A new directory user is created as viewer, or certops if you set that default. Directory group names are stored on the form and are not applied at sign-in.</text>
+  <text x="24" y="242" fill="#5C6470" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12">Keep the local admin account. If the directory is down, that account still signs in.</text>
+</svg>
