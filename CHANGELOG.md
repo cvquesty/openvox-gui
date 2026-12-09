@@ -11,6 +11,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.15.1-dev.4] - 2026-12-08
+
+### Fixed
+- **`/api/reports/fleet-health-snapshot` was unreachable.** The catch-all
+  `/api/reports/{report_hash}` route was registered first and answered
+  `400 Invalid report hash`, so the fleet-health report generator fell back to
+  endpoints that need a login and failed. The snapshot route is now registered
+  before the catch-all, and a test pins the order.
+
 ## [3.15.1-dev.3] - 2026-12-08
 
 ### Fixed
