@@ -11,6 +11,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.15.1-dev.3] - 2026-12-08
+
+### Fixed
+- **Fleet-health report could not reach an SSL-enabled GUI.**
+  `scripts/generate_fleet_health_report.py` built every GUI URL as
+  `http://127.0.0.1:<port>`, which fails when `OPENVOX_GUI_SSL_ENABLED=true`
+  (the GUI then answers only HTTPS). It now takes the scheme, host and port from the
+  same settings as the unit health wait (`OPENVOX_GUI_SSL_ENABLED`,
+  `OPENVOX_GUI_HEALTH_PROBE_*`, `OPENVOX_GUI_APP_PORT`) and skips certificate
+  verification for loopback only.
+
 ## [3.15.1-dev.2] - 2026-12-08
 
 ### Fixed
