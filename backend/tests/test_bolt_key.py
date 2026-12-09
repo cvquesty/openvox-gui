@@ -97,6 +97,12 @@ def test_health_probe_scheme_follows_ssl_enabled():
     assert bolt_key.health_probe_url(env).startswith("http://")
 
 
+def test_gui_base_url_has_no_path():
+    assert bolt_key.gui_base_url({"OPENVOX_GUI_SSL_ENABLED": "true"}) == "https://127.0.0.1:4567"
+    env = {"OPENVOX_GUI_HEALTH_PROBE_URL": "http://example.invalid:9/up"}
+    assert bolt_key.gui_base_url(env) == "http://example.invalid:9"
+
+
 def test_health_probe_url_defaults_and_overrides():
     assert bolt_key.health_probe_url({}) == "http://127.0.0.1:4567/health"
     env = {

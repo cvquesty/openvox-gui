@@ -13,6 +13,7 @@ CLI (used by scripts):
     python3 backend/app/bolt_key.py key         # resolved Bolt private key path
     python3 backend/app/bolt_key.py dir         # Bolt directory
     python3 backend/app/bolt_key.py health-url  # URL the unit wait helper probes
+    python3 backend/app/bolt_key.py base-url    # loopback GUI base URL
 """
 from __future__ import annotations
 
@@ -77,6 +78,19 @@ def resolve_bolt_private_key(
     return f"{base}/{fall}"
 
 
+def gui_base_url(environ: Optional[Mapping[str, str]] = None) -> str:
+    """Loopback base URL of this console's GUI (no path), e.g. `https://127.0.0.1:4567`.
+
+    `OPENVOX_GUI_HEALTH_PROBE_URL` wins when set (its scheme, host and port
+    are used); otherwise scheme, host and port come from the probe settings.
+    """
+    from urllib.parse import urlsplit
+
+    url = health_probe_url(environ)
+    parts = urlsplit(url)
+    return f"{parts.scheme}://{parts.netloc}"
+
+
 def health_probe_url(environ: Optional[Mapping[str, str]] = None) -> str:
     """URL used to decide the GUI is listening.
 
@@ -107,10 +121,12 @@ def main(argv: list[str]) -> int:
         print(resolve_bolt_private_key())
     elif what == "dir":
         print(_env(os.environ, "BOLT_DIR", DEFAULT_BOLT_DIR))
+    elif what == "base-url":
+        print(gui_base_url())
     elif what == "health-url":
         print(health_probe_url())
     else:
-        print("usage: bolt_key.py [key|dir|health-url]", file=sys.stderr)
+        print("usage: bolt_key.py [key|dir|health-url|base-url]", file=sys.stderr)
         return 2
     return 0
 

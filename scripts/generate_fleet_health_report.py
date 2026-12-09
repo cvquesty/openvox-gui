@@ -43,6 +43,7 @@ Lab and production fleets must never intermingle in a report.
 """
 
 import argparse
+import importlib.util
 import io
 import json
 import os
@@ -110,6 +111,34 @@ SUMMARY_HEIGHT_MM = 29.0
 TOP_MARGIN_MM = MARGIN_MM + HEADER_HEIGHT_MM + SUMMARY_HEIGHT_MM + 2
 
 
+def _gui_defaults():
+    """Load backend/app/bolt_key.py (stdlib only) for the GUI URL defaults."""
+    path = os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "..", "backend", "app", "bolt_key.py"
+    )
+    spec = importlib.util.spec_from_file_location("openvox_gui_bolt_key", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _gui_base_url() -> str:
+    """This console's loopback GUI base URL (https when SSL is enabled)."""
+    return _gui_defaults().gui_base_url()
+
+
+# Loopback hosts tried when the first base URL fails (IPv4 then IPv6).
+_LOOPBACK_HOSTS = ("127.0.0.1", "[::1]", "localhost")
+
+
+def _client_verify(url: str) -> bool:
+    """Skip TLS verification only for loopback: the certificate names the FQDN."""
+    from urllib.parse import urlsplit
+
+    host = urlsplit(url).hostname or ""
+    return host not in {h.strip("[]") for h in _LOOPBACK_HOSTS}
+
+
 def _ensure_dir(path: str):
     d = os.path.dirname(path)
     if d:
@@ -161,7 +190,8 @@ def fetch_live_data(base_url: str) -> Dict[str, Any]:
     last_exc: Optional[BaseException] = None
     # Try given base_url first, then alternate loopback family (IPv4 vs IPv6)
     candidates = [base_url.rstrip("/")]
-    port = "4567"
+    scheme = base_url.split("://", 1)[0] if "://" in base_url else "http"
+    port = _gui_defaults().DEFAULT_APP_PORT
     if "://" in base_url:
         try:
             # http://127.0.0.1:4567 → 4567
@@ -174,14 +204,15 @@ def fetch_live_data(base_url: str) -> Dict[str, Any]:
                 port = hostport.rsplit(":", 1)[-1]
         except Exception:
             pass
-    for alt in (f"http://127.0.0.1:{port}", f"http://[::1]:{port}"):
+    for alt in (f"{scheme}://{h}:{port}" for h in _LOOPBACK_HOSTS[:2]):
         if alt.rstrip("/") not in candidates:
             candidates.append(alt.rstrip("/"))
 
     for candidate in candidates:
         try:
             with httpx.Client(
-                base_url=candidate, timeout=30.0, headers=headers, follow_redirects=True
+                base_url=candidate, timeout=30.0, headers=headers, follow_redirects=True,
+                verify=_client_verify(candidate),
             ) as client:
                 # Try consolidated snapshot first (best for report stability)
                 try:
@@ -713,7 +744,7 @@ def main():
                              "Preferred over --live; must include a dashboard key. Never use "
                              "a file from another environment.")
     parser.add_argument("--base-url", default=None,
-                        help="Base URL when using --live (defaults to http://127.0.0.1:<OPENVOX_GUI_APP_PORT or 4567>).")
+                        help="Base URL when using --live (defaults to the loopback GUI URL: https when OPENVOX_GUI_SSL_ENABLED, host/port from OPENVOX_GUI_HEALTH_PROBE_HOST / OPENVOX_GUI_APP_PORT).")
     parser.add_argument("--source-label", default=None,
                         help="Override source label (defaults to this host's FQDN).")
     parser.add_argument("--email", default=None,
@@ -745,9 +776,8 @@ def main():
     if not emails and args.live:
         try:
             import httpx
-            port = _get_env("APP_PORT") or "4567"
-            base = f"http://127.0.0.1:{port}"
-            with httpx.Client(base_url=base, timeout=5.0) as client:
+            base = _gui_base_url()
+            with httpx.Client(base_url=base, timeout=5.0, verify=_client_verify(base)) as client:
                 r = client.get("/api/reports/executive-summary/recipients")
                 if r.status_code == 200:
                     recs = r.json()
@@ -773,9 +803,8 @@ def main():
     if not args.email and args.live:
         try:
             import httpx
-            port = _get_env("APP_PORT") or "4567"
-            base = f"http://127.0.0.1:{port}"
-            with httpx.Client(base_url=base, timeout=5.0) as client:
+            base = _gui_base_url()
+            with httpx.Client(base_url=base, timeout=5.0, verify=_client_verify(base)) as client:
                 cr = client.get("/api/reports/executive-summary/config")
                 if cr.status_code == 200:
                     cfg = cr.json()
@@ -826,8 +855,7 @@ def main():
     elif args.live:
         base_url = args.base_url
         if not base_url:
-            port = _get_env("APP_PORT") or "4567"
-            base_url = f"http://127.0.0.1:{port}"
+            base_url = _gui_base_url()
         try:
             raw = fetch_live_data(base_url)
         except RuntimeError as live_exc:
