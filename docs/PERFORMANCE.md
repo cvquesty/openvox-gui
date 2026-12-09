@@ -29,7 +29,7 @@ What we do now on Dashboard:
 |--------|--------|
 | PuppetDB `extract` of `certname, status, noop, receive_time` only | Orders-of-magnitude smaller JSON; trends still correct |
 | 20s server TTL + single-flight | Concurrent tabs/users share one PDB hit |
-| Lighter chart (`monotone`, height 320) + deferred casual mascot | Faster first paint of ring + trends |
+| Lighter chart (`monotone`, height 320) + deferred robots illustration | Faster first paint of ring + trends |
 
 ### Shared UI pattern (all graph-heavy pages)
 

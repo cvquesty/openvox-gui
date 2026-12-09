@@ -86,7 +86,8 @@ An unknown flag exits 1.
 
 ```bash
 cd /opt/src/openvox-gui
-git pull origin main
+git fetch origin --tags
+git checkout v3.15.0          # production. Use main only to test a dev build.
 sudo ./scripts/update_local.sh
 ```
 

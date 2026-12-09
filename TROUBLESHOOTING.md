@@ -588,8 +588,10 @@ must receive the measured chart width/height. Without that, Recharts paints a
 
 2. **Manually set theme:**
    ```javascript
-   // In browser console:
-   localStorage.setItem("theme", "formal"); // or 'casual'
+   // In browser console. Key is openvox_theme.
+   // Values: light, dark, robots.
+   // Older saved values formal and casual are read once as light and robots.
+   localStorage.setItem("openvox_theme", "light");
    location.reload();
    ```
 
@@ -1693,7 +1695,7 @@ These commands run privileged operations (reading configs, restarting services).
 **Solutions**:
 - Verify the flag: `ls -l /opt/openvox-gui/data/maintenance.flag`
 - Check Apache config includes the `RewriteCond` on that flag + `Alias /maintenance.html /opt/openvox-gui/maintenance/maintenance.html` (see `maintenance/apache-maintenance.conf`).
-- Ensure the HTML exists: `ls /opt/openvox-gui/maintenance/maintenance.html` (scripts copy it automatically from `maintenance-formal.html` or `maintenance-casual.html`).
+- Ensure the HTML exists: `ls /opt/openvox-gui/maintenance/maintenance.html`. The installer copies `maintenance-formal.html` to that name. `maintenance-casual.html` is the other static file. Those filenames are not the application themes (light, dark, robots).
 - Reload Apache: `sudo systemctl reload httpd` (or `apache2`).
 - Check permissions: `chmod 644 /opt/openvox-gui/data/maintenance.flag` and `chmod 755 /opt/openvox-gui/data` (and `a+rX` on the `maintenance/` dir) so the web server user can read them.
 - The scripts raise the flag early and use a `trap` for cleanup — if the script was killed hard, manually remove the flag: `sudo rm -f /opt/openvox-gui/data/maintenance.flag /opt/openvox-gui/data/maintenance.json`.
@@ -1787,7 +1789,8 @@ lists (`POST /api/nodes/<certname>/dismiss`) and tries PDB deactivate
 
   ```bash
   cd ~/openvox-gui
-  git pull origin main
+  git fetch origin --tags
+  git checkout v3.15.0
   ovox maintenance enable --message "Deploying db-reseed" --eta "5 minutes" --yes
   sudo ./scripts/update_local.sh
   ovox maintenance disable

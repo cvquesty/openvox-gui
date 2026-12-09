@@ -177,7 +177,7 @@ This is why `ovox` receives equal documentation and design attention to the web 
 The maintenance layer is a first-class architectural component designed so that web users never see raw errors or JSON during updates/installs:
 
 - **Flag + State**: `/opt/openvox-gui/data/maintenance.flag` (simple presence) + `maintenance.json` (rich metadata: message, ETA, started_at, activated_by). Consumed by Apache (RewriteCond), backend middleware (503 JSON), and `ovox maintenance` CLI.
-- **Static Pages**: Themed HTML (`maintenance-formal.html` / `maintenance-casual.html` with OpenVox fox SVG) served by Apache when the flag is present. Scripts maintain a canonical `maintenance.html`.
+- **Static Pages**: `maintenance-formal.html` and `maintenance-casual.html`. Those are filenames. The GUI themes are light, dark, and robots. Install and update copy `maintenance-formal.html` to `maintenance.html`, which Apache serves when the flag is present.
 - **Automatic Integration**: `install.sh`, `update_local.sh`, `update_remote.sh`, and `deploy.sh` raise the flag early (with descriptive message/ETA) and use shell traps for guaranteed cleanup. Assets in `maintenance/` are copied on every run.
 - **Backend**: Dedicated router (`/api/maintenance/*`), middleware for clean 503s on most paths (while allow-listing recovery endpoints), and utilities in `utils/maintenance.py`.
 - **CLI**: `ovox maintenance enable/disable/status` (plus sub-group under `ovox infra`).

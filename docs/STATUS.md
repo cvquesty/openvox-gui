@@ -11,7 +11,7 @@ This page is the short operator map. The announcement voice lives in [releases/]
 
 | Audience | Path |
 | --- | --- |
-| Most people | **All-in-one.** The GUI sits on the OpenVox Server. SQLite is fine. |
+| Most people | **All-in-one.** The GUI sits on the OpenVox Server. SQLite is fine for that one console. `install.conf.example` sets Postgres; delete that line, or set `sqlite`, unless consoles share a database. |
 | A console that should survive the compiler | **Dedicated console.** Agent certificate, remote CA, shared or local Postgres `openvox_gui`. |
 | Two sites, two consoles, compilers behind VIPs | **Clustered.** Shared Postgres `openvox_gui`, one `SECRET_KEY`, Settings → Cluster. |
 

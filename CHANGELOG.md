@@ -47,6 +47,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   maintenance flag path, and `install.sh --keep-data` were corrected.
   The pages describe the tree on `main` (`VERSION`) and name **3.15.0**
   as the latest stable tag.
+- **Follow-up corrections.** `install.sh` flags (`-c`, `-y`, `--uninstall`,
+  `--help` only), SQLite for one console versus Postgres when consoles
+  share a database, LDAP role fixes in User Manager, light/dark/robots
+  theme names, production upgrades from tag `v3.15.0` rather than `main`,
+  and backup text that named a never-tagged `3.15.0-a.1`.
 
 ## [3.15.1-dev.4] - 2026-12-08
 

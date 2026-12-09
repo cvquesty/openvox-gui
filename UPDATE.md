@@ -85,7 +85,7 @@ Think of updating like changing the oil in your car - you want to prepare first:
    - Updates usually take 5-10 minutes.
    - The service will be briefly unavailable to web users.
    - Notify your users if needed.
-   - **Automatic behavior**: `update_local.sh`, `update_remote.sh`, and `deploy.sh` now automatically raise the maintenance flag (`/opt/openvox-gui/data/maintenance.flag` + rich `maintenance.json`) and ensure the branded static page is in place *before* any file overwrites or service restarts. A shell `trap` guarantees the flag is removed on any exit (success, failure, or interrupt). Web users see the themed "Under Maintenance" page (Formal or Casual, with OpenVox fox SVG) via Apache instead of errors or raw JSON. The `maintenance/` assets are also copied on every run.
+   - **Automatic behavior**: `update_local.sh`, `update_remote.sh`, and `deploy.sh` raise the maintenance flag (`/opt/openvox-gui/data/maintenance.flag` plus `maintenance.json`) and copy the static page into place before they overwrite files or restart the service. A shell `trap` removes the flag on exit (success, failure, or interrupt). Apache then serves `maintenance.html`, which is copied from `maintenance-formal.html`. `maintenance-casual.html` is the other file in that directory. Those are filenames. The application themes are light, dark, and robots. The `maintenance/` assets are copied on every run.
    - Manual override/control remains available:
      ```bash
      ovox maintenance enable -m "Applying GUI update $(cat VERSION)" -e "20 minutes" -y
@@ -203,12 +203,21 @@ This is the easiest and safest way to update. The update script handles everythi
 cd ~/openvox-gui
 ```
 
-### Step 2: Pull the Latest Code
+### Step 2: Check out the version you mean to run
+
+Production should run the latest **stable tag**, currently **v3.15.0**. `main` is the development train (3.15.1-dev.4 and whatever comes after it). Use `main` only when you are testing a dev build on purpose.
 
 ```bash
-# Get the latest version from GitHub
-git pull origin main
+git fetch origin --tags
+
+# Production
+git checkout v3.15.0
+
+# Dev build, only when you mean to test main
+# git checkout main && git pull origin main
 ```
+
+`git checkout` of a tag leaves you in detached HEAD. That is what you want for a stable install. The next upgrade is another `git fetch` and `git checkout` of the new tag, then `update_local.sh` again.
 
 ### Step 3: Run the Update Script
 
@@ -285,14 +294,14 @@ echo "Backup created at: $BACKUP_DIR"
 # Go to your source repository (NOT /opt/openvox-gui)
 cd ~/openvox-gui
 
-# Fetch latest changes
-git fetch origin
+# Fetch tags and branches
+git fetch origin --tags
 
-# Check what will change
-git log HEAD..origin/main --oneline
+# Production: the latest stable tag
+git checkout v3.15.0
 
-# Pull the updates
-git pull origin main
+# Dev build only:
+# git checkout main && git pull origin main
 
 # Deploy updated files to /opt/openvox-gui
 sudo rm -rf /opt/openvox-gui/backend
@@ -366,7 +375,8 @@ Run from your source repo to deploy updates to `/opt/openvox-gui`:
 
 ```bash
 cd ~/openvox-gui
-git pull origin main
+git fetch origin --tags
+git checkout v3.15.0
 sudo ./scripts/update_local.sh
 ```
 
@@ -407,7 +417,7 @@ run from the source repo, create a small wrapper:
 # Create an update wrapper script
 cat > /usr/local/bin/openvox-gui-update.sh << 'EOF'
 #!/bin/bash
-cd /root/openvox-gui && git pull origin main && ./scripts/update_local.sh --auto
+cd /root/openvox-gui && git fetch origin --tags && git checkout v3.15.0 && ./scripts/update_local.sh --auto
 EOF
 chmod +x /usr/local/bin/openvox-gui-update.sh
 
@@ -420,34 +430,34 @@ sudo crontab -e
 
 ---
 
-## Branch Switching (Testing Beta Features)
+## Branch Switching (Testing a Dev Build)
 
-OpenVox GUI supports clean switching between stable and beta branches.
-The update script handles everything — file deployment, Python dependencies,
-database migrations, frontend rebuild, service file, sudoers, and restart.
+The update script replaces the installed tree from whatever commit is checked out. It does not decide whether that commit is a stable release.
 
-### Switch to beta (3.x)
+### Test the dev train
 
 ```bash
 cd ~/openvox-gui
-git checkout feature/bolt-dynamic-inventory
-sudo ./scripts/update_local.sh --force
-```
-
-### Revert to stable (2.x)
-
-```bash
-cd ~/openvox-gui
+git fetch origin
 git checkout main
+git pull origin main
 sudo ./scripts/update_local.sh --force
 ```
 
-The `--force` flag ensures the deploy runs even if version numbers match between
-branches. The script displays a warning when it detects a branch switch:
+### Return to the latest stable tag
 
+`main` is not the stable release. Check out the tag.
+
+```bash
+cd ~/openvox-gui
+git fetch origin --tags
+git checkout v3.15.0
+sudo ./scripts/update_local.sh --force
 ```
-  ⚠ Branch switch: main → feature/bolt-dynamic-inventory
-```
+
+The `--force` flag ensures the deploy runs even if the version numbers match.
+The script prints a warning when the git branch name changes. Checking out a
+tag is detached HEAD, so that warning may name `HEAD` rather than `main`.
 
 ### What happens during a branch switch
 
@@ -665,8 +675,8 @@ If you're stuck:
 
 OpenVox GUI uses **Semantic Versioning (SemVer 2.0.0)** plus optional **pre-releases**:
 
-- **Stable:** `MAJOR.MINOR.PATCH` (example: **3.14.0** — current)
-- **Pre-release trains on `main`:** e.g. `3.14.1-dev.N`, `3.15.0-rc.N`
+- **Stable:** `MAJOR.MINOR.PATCH`. Latest tag: **v3.15.0**.
+- **Pre-release trains on `main`:** currently `3.15.1-dev.N`. Production stays on the tag.
 - **ovox CLI** version always matches the GUI (root `VERSION` file)
 - **Feature inventory:** [docs/FEATURES.md](docs/FEATURES.md)
 
@@ -686,7 +696,11 @@ Examples:
 
 ### Recent Versions
 
-**Version 3.14.0 (Current stable — September 2026)**
+**Version 3.15.0 (latest stable tag — December 2026)**
+- Backup and restore, Infrastructure → Provisioning (VMware), readable HA status, secret key required at startup
+- Install and upgrade production from tag `v3.15.0`, not from `main`
+
+**Version 3.14.0 (September 2026, superseded by 3.14.2 and then 3.15.0)**
 - Promotes **3.13.0-rc.1–rc.32** (and **3.12.1-dev.1–dev.34**) on **`main`**. There is no 3.13.0 GitHub Release.
 - Clustered Code Deploy / Hiera / Agent Install without compiler sudo TTY; `OPENVOX_GUI_PUPPET_CA_HOST` is the CA VIP
 - Lean PDB extract + last-good fleet so a VIP probe cannot show a one-node estate
@@ -795,7 +809,7 @@ Examples:
 **Version 0.3.x**
 - Certificate Authority management (sign/revoke/clean)
 - Fact Explorer, Resource Explorer, PQL Console
-- Theme system (Casual dark mode / Formal light mode)
+- Theme system (later renamed: light, dark, and robots)
 - Orchestration with Bolt integration
 - Hierarchical Node Classifier (4-layer deep merge)
 
@@ -838,9 +852,10 @@ OpenVox GUI can notify you when updates are available:
 3. **Check Manually:**
    ```bash
    cd ~/openvox-gui
-   git fetch
-   git log HEAD..origin/main --oneline
-   # Shows commits available to pull
+   git fetch origin --tags
+   git log HEAD..v3.15.0 --oneline
+   # Commits on the stable tag that this checkout does not have yet.
+   # origin/main is the dev train. Do not treat it as the production update.
    ```
 
 ---
@@ -857,7 +872,8 @@ Security updates are released as needed and should be applied immediately:
 2. **Apply security updates immediately:**
    ```bash
    cd ~/openvox-gui
-   git pull origin main
+   git fetch origin --tags
+   git checkout v3.15.0
    sudo ./scripts/update_local.sh --security
    ```
 

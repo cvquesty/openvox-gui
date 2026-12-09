@@ -131,7 +131,7 @@ cp install.conf.example install.conf
 sudo ./install.sh -c install.conf
 ```
 
-`install.conf.example` sets `OPENVOX_GUI_DB_BACKEND=postgresql`. If you delete that line, `install.sh` falls back to **SQLite**. That is the right fallback for all-in-one. It is the wrong fallback for topology 3.
+**Database.** SQLite is the right database for one console on one server. Use PostgreSQL database `openvox_gui` when more than one console must share users, classification, and secrets. `install.sh` uses SQLite when `OPENVOX_GUI_DB_BACKEND` is unset. `install.conf.example` sets that key to `postgresql` and leaves the admin DSN and app password empty, so copying the example unchanged does not create a database until you fill those in. A single server can set `OPENVOX_GUI_DB_BACKEND=sqlite` or delete the line.
 
 **Check the install.**
 
@@ -163,8 +163,8 @@ That asks you to confirm, then removes `/opt/openvox-gui`, the `ovox` symlink, t
 
 ### What You Need
 
-> **Default = all-in-one (most common):** install on your **OpenVox Server** host — local puppetserver, CA tools, agent, Bolt, and SQLite. That is what this guide optimizes for.  
-> **Optional = clustered (3.14.0):** dedicated **console** with agent cert, Bolt to compilers, `OPENVOX_GUI_PUPPET_CA_HOST` / PDB hosts, and Postgres **`openvox_gui`**. See § Advanced Installations, [docs/STATUS.md](docs/STATUS.md), and [docs/CLUSTERED_SHARED_DB.txt](docs/CLUSTERED_SHARED_DB.txt). A random laptop with no Puppet SSL is still **not** supported.
+> **Default = all-in-one:** install on your **OpenVox Server**. SQLite is fine for that single console. Interactive `./install.sh` and `./install.sh -y` use SQLite unless you set Postgres.
+> **Shared consoles** need PostgreSQL database `openvox_gui` (not `puppetdb`). `install.conf.example` already sets `OPENVOX_GUI_DB_BACKEND=postgresql`; you still have to supply the admin DSN and app password. See [Choose a topology](#choose-a-topology), [docs/STATUS.md](docs/STATUS.md), and [docs/CLUSTERED_SHARED_DB.txt](docs/CLUSTERED_SHARED_DB.txt). A host with no agent certificate is not a supported console.
 
 Think of these as the ingredients before you start cooking:
 
@@ -717,31 +717,40 @@ If you're still stuck:
 
 ### Unattended Installation
 
-Install without any prompts using all defaults:
+`install.sh` accepts `-c` / `--config`, `-y` / `--yes`, `--uninstall`, and `-h` / `--help`. Anything else prints that help and exits 0. There is no `--unattended` flag on this script. `scripts/update_remote.sh` is the command that has `--unattended`.
+
+Silent install, built-in defaults (SQLite, port 4567, this host as the OpenVox Server):
 
 ```bash
-sudo ./install.sh --unattended
+sudo ./install.sh -y
 ```
 
-This will:
-- Install to `/opt/openvox-gui`
-- Use port 4567
-- Auto-detect your OpenVox server
-- Generate a random admin password (saved to `/opt/openvox-gui/config/.credentials`)
+Answer file (the usual unattended path):
+
+```bash
+sudo ./install.sh -c install.conf
+```
+
+`-y` and `-c` skip the questions. The admin password is generated and written to `/opt/openvox-gui/config/.credentials` when `ADMIN_PASSWORD` is empty.
 
 ### Custom Installation Directory
 
-Install to a different location:
+Set `INSTALL_DIR` in `install.conf`. There is no `--install-dir` flag.
 
 ```bash
-sudo ./install.sh --install-dir /srv/openvox-gui
+# in install.conf
+INSTALL_DIR="/srv/openvox-gui"
+```
+
+```bash
+sudo ./install.sh -c install.conf
 ```
 
 ### Behind a Reverse Proxy (nginx/Apache)
 
 If you want to run OpenVox GUI behind nginx or Apache:
 
-**Maintenance pages (automatic during install)**: The installer now automatically enables the holistic maintenance program. Branded static "Under Maintenance" pages (Formal/Casual themes) are copied to `/opt/openvox-gui/maintenance/`. If Apache is configured with the recommended `RewriteCond` on `/opt/openvox-gui/data/maintenance.flag` + `Alias` to the HTML (see `maintenance/apache-maintenance.conf` and `maintenance/README.md`), web users will see the nice branded page instead of errors while files are laid down and the service (re)starts. The flag is automatically raised early and removed via trap on exit. Use `ovox maintenance status/enable/disable` for manual control or rich details. See `maintenance/README.md` for the full program, Apache setup, and troubleshooting.
+**Maintenance pages (automatic during install)**: The installer copies the static "Under Maintenance" pages into `/opt/openvox-gui/maintenance/`. The files are named `maintenance-formal.html` and `maintenance-casual.html`. Those names are filenames from an older theme split. The application themes are **light**, **dark**, and **robots**. The installer publishes `maintenance-formal.html` as `maintenance.html`. If Apache is configured with the `RewriteCond` on `/opt/openvox-gui/data/maintenance.flag` and an `Alias` to that HTML (see `maintenance/apache-maintenance.conf` and `maintenance/README.md`), browsers see the static page instead of an error while files are copied and the service starts. The flag is raised early and removed by a trap on exit. Use `ovox maintenance status`, `enable`, and `disable` when you want to turn it on yourself.
 
 If you want to run OpenVox GUI behind nginx or Apache:
 

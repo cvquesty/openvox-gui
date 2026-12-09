@@ -131,18 +131,20 @@ Go to **Settings** → **User Manager** and create users with **LDAP / Active Di
 | **Email Attribute** | LDAP attribute containing email address | `mail` |
 | **Display Name Attribute** | LDAP attribute containing display name | `cn` |
 
-### Group Mapping Settings
+### Group fields (stored, not used at sign-in)
+
+These boxes are saved with the LDAP configuration. Sign-in does not search groups and does not assign a role from them. **Default Role** is the role every new LDAP user receives (`viewer`, or `certops` if you set that). Change a person's role in **User Manager**.
 
 | Setting | Description | Default |
 |---------|-------------|---------|
-| **Group Base DN** | Where to search for groups | *(empty — groups disabled)* |
-| **Group Search Filter** | Filter to find group objects | `(objectClass=groupOfNames)` |
-| **Group Member Attribute** | Attribute listing group members | `member` |
-| **Group Name Attribute** | Attribute containing group name | `cn` |
-| **Admin Group** | LDAP group name → Admin role | *(empty)* |
-| **Operator Group** | LDAP group name → Operator role | *(empty)* |
-| **Viewer Group** | LDAP group name → Viewer role | *(empty)* |
-| **Default Role** | Role when no group matches | `viewer` |
+| **Group Base DN** | Stored. Not read at login. | *(empty)* |
+| **Group Search Filter** | Stored. Not read at login. | `(objectClass=groupOfNames)` |
+| **Group Member Attribute** | Stored. Not read at login. | `member` |
+| **Group Name Attribute** | Stored. Not read at login. | `cn` |
+| **Admin Group** | Stored. Does not grant admin. | *(empty)* |
+| **Operator Group** | Stored. Does not grant operator. | *(empty)* |
+| **Viewer Group** | Stored. Does not grant viewer. | *(empty)* |
+| **Default Role** | Role for every new LDAP account | `viewer` |
 
 ---
 
@@ -314,9 +316,13 @@ The **User Base DN** must exactly match the directory's structure (e.g. include 
 
 ### Users Auto-Provisioned with Wrong Role
 
-- Check the Group Base DN and Group Search Filter
-- Verify group names match exactly (case-insensitive comparison)
-- Check the Group Member Attribute — `member` for most servers, `uniqueMember` for 389 DS
+Sign-in does not read LDAP groups, so the group search filter cannot fix this.
+
+1. Open **Settings → User Manager**.
+2. Set the role on that account (admin, operator, certops, or viewer).
+3. For the next new account, set **Default Role** on the Auth Settings tab. Only `viewer` and `certops` are accepted. Anything else is stored as `viewer`.
+
+An existing account keeps its role across later logins.
 
 ---
 
@@ -325,9 +331,10 @@ The **User Base DN** must exactly match the directory's structure (e.g. include 
 ### Service Account Permissions
 
 The LDAP bind account should have **minimal permissions**:
-- Read access to user entries (for searching)
-- Read access to group entries (for role mapping)
+- Read access to user entries (so the console can find the person who typed the password)
 - **No write access** — OpenVox GUI never modifies the LDAP directory
+
+Group search rights are not required. Login does not use them to pick a role.
 
 ### Password Handling
 

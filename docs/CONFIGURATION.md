@@ -130,7 +130,7 @@ Defaults below are what the process uses when `.env` and the environment are sil
 | `OPENVOX_GUI_PKG_REPO_URL` | empty | Public URL advertised to agents. |
 | `OPENVOX_GUI_MIRROR_ARCHES` | empty | Arch filter for the mirror. |
 | `OPENVOX_GUI_PG_BINDIR` | empty | Directory of `pg_dump` / `psql` when the newest client is not on `PATH`. |
-| `OPENVOX_GUI_DB_BACKEND` | `sqlite` if unset | **Installer only.** `install.conf.example` sets `postgresql`. Copying that file without a DSN does not create a database; see [INSTALL.md](../INSTALL.md). |
+| `OPENVOX_GUI_DB_BACKEND` | `sqlite` if unset | **Installer only.** SQLite is the right choice for one console. Set `postgresql` when consoles share a database. `install.conf.example` sets `postgresql` and leaves the DSN and app password empty, so that file does not create a database until you fill them in. |
 | `OPENVOX_GUI_UVICORN_WORKERS` | `2` | Install and update scripts. Not a runtime setting by itself. |
 | `OPENVOX_GUI_API_BASE` | `https://localhost:4567` | On **compilers**, for `enc.py`. Comma-separated URLs are tried in order. |
 

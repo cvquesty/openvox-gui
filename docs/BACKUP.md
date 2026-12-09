@@ -1,8 +1,10 @@
 # OpenVox GUI Backup & Restore
 
-Status: implemented; released in 3.15.0. The design was approved
-by Jerald on 2026-11-04 for a `3.15.0-a.1` train; that version was not used,
-because it would have lowered the version below 3.15.0-beta.2.
+Status: shipped in **3.15.0** (Settings → Backup, `/api/v1/backups`,
+`ovox backup` / `ovox restore`, nightly timer). A draft label `3.15.0-a.1`
+was never tagged and is not a release. On `main` (**3.15.1-dev**), the
+backup and fleet-health units wait for `/health` before they run, and the
+fleet-health report uses HTTPS when the GUI listener has TLS.
 
 Tier 1 (GUI archive, API, `ovox backup` / `ovox restore`, Settings → Backup,
 nightly timer) is implemented. Tier 2 collects local role files and records
@@ -32,7 +34,7 @@ Encryption is the age v1 scrypt (passphrase) recipient, so `age -d` opens an
 | Bolt creds | `id_bolt` and `.bolt_token` included (archive is encrypted). |
 | TLS keys | GUI TLS key and Puppet client key included. |
 | `config/.credentials` | Excluded (installer tells admins to delete it). |
-| Version | `3.15.0-a.1`, then `-a.N`. |
+| Version | Shipped in **3.15.0**. The health wait before the timer is **3.15.1-dev**. |
 
 ## Architecture
 
@@ -309,9 +311,6 @@ Nothing is hard-coded. Defaults live in `backend/app/bolt_key.py` and the
 - Passphrase never appears in the archive or logs.
 - Backup, wipe, restore round trip on SQLite and Postgres in CI.
 
-## Slices (PRs into `feature/backup_system`)
+## What already shipped
 
-1. Version bump to `3.15.0-a.1` + this doc.
-2. Backend service + API + `ovox backup`/`ovox restore` (Tier 1).
-3. Settings → Backup page.
-4. Tier 2 estate collectors (Bolt).
+Tier 1 (the service, the API, `ovox backup` / `ovox restore`, and Settings → Backup) shipped in **3.15.0**. The start-up wait in the section above shipped in **3.15.1-dev**. Tier 2 remote Bolt collection is still the scaffold described at the top of this page. There is no `3.15.0-a.1` release.
