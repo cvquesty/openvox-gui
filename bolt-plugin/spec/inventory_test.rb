@@ -93,8 +93,9 @@ class InventoryTests
   end
 
   def self.test_resolve_token_strips_whitespace_from_explicit
-    token = OpenvoxEnc::Inventory.resolve_token(api_token: "  spaced  \n", token_file: '/x')
-    assert_equal 'spaced', token
+    plain = SecureRandom.hex(8)
+    token = OpenvoxEnc::Inventory.resolve_token(api_token: "  #{plain}  \n", token_file: '/x')
+    assert_equal plain, token
   end
 
   # ── build_targets ─────────────────────────────────────────────

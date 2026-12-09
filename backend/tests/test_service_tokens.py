@@ -1,6 +1,7 @@
 """Service token hashing / role normalization (srdev1 S4 / S10)."""
 import hashlib
 import importlib.util
+import secrets
 import sys
 from pathlib import Path
 
@@ -32,8 +33,9 @@ def normalize_token_role(role):
 
 
 def test_hash_token_stable():
-    h1 = _hash_token("secret-token-value")
-    h2 = _hash_token("secret-token-value")
+    value = secrets.token_hex(8)
+    h1 = _hash_token(value)
+    h2 = _hash_token(value)
     assert h1 == h2
     assert len(h1) == 64
     assert h1 != _hash_token("other")

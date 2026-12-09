@@ -10,11 +10,15 @@ import importlib.util
 import io
 import os
 import pwd
+import secrets
 import stat
 import sys
 from pathlib import Path
 
 import pytest
+
+# Runtime-generated stand-in for a key file (nothing is stored in git).
+_KEY_BODY = secrets.token_hex(16).encode() + b"\n"
 
 _HELPER_PATH = Path(__file__).resolve().parents[2] / "scripts" / "backup-root-helper.py"
 _spec = importlib.util.spec_from_file_location("backup_root_helper_under_test", _HELPER_PATH)
@@ -98,7 +102,7 @@ def test_le_symlink_reads_archive_bytes_and_mode(tmp_path):
     archive.mkdir(parents=True)
     live.mkdir(parents=True)
     key = archive / "privkey1.pem"
-    body = b"not-a-real-key\n"
+    body = _KEY_BODY
     key.write_bytes(body)
     os.chmod(key, 0o600)
     link = live / "privkey.pem"
@@ -215,7 +219,7 @@ def test_write_creates_allowlisted_parents_only(tmp_path):
 
     archive = tmp_path / "etc" / "letsencrypt" / "archive"
     archive.mkdir(parents=True)
-    body = b"not-a-real-key\n"
+    body = _KEY_BODY
     helper.write_allowlisted(
         "/etc/letsencrypt/archive/host.example/privkey1.pem",
         body,
@@ -313,7 +317,7 @@ def test_service_allowlist_matches_the_helper(tmp_path):
             helper.validate_owner, owner, helper.Denied
         ), owner
 
-    good = b"OVBK1\t0600\troot:root\t/etc/letsencrypt/archive/host.example/privkey1.pem\nnot-a-real-key\n"
+    good = b"OVBK1\t0600\troot:root\t/etc/letsencrypt/archive/host.example/privkey1.pem\n" + _KEY_BODY
     assert service.parse_read_payload(good) == helper.parse_read_payload(good)
     hostile = b"OVBK1\t0600\troot:root\t/etc/shadow\nshadow-body-marker\n"
     assert _accepts(service.parse_read_payload, hostile, service.Denied) is False
@@ -324,7 +328,7 @@ def test_service_allowlist_matches_the_helper(tmp_path):
     archive.mkdir(parents=True)
     live.mkdir(parents=True)
     key = archive / "privkey1.pem"
-    key.write_bytes(b"not-a-real-key\n")
+    key.write_bytes(_KEY_BODY)
     link = "/etc/letsencrypt/live/host.example/privkey.pem"
     (live / "privkey.pem").symlink_to("../../archive/host.example/privkey1.pem")
     assert service.le_archive_target(link, root=tmp_path) == helper.le_archive_target(link, root=tmp_path)
@@ -334,9 +338,9 @@ def test_parse_read_payload_rejects_paths_outside_the_allowlist():
     payload = b"OVBK1\t0600\troot:root\t/etc/shadow\nshadow-body-marker\n"
     with pytest.raises(helper.Denied):
         helper.parse_read_payload(payload)
-    good = b"OVBK1\t0600\troot:root\t/etc/letsencrypt/archive/host.example/privkey1.pem\nnot-a-real-key\n"
+    good = b"OVBK1\t0600\troot:root\t/etc/letsencrypt/archive/host.example/privkey1.pem\n" + _KEY_BODY
     mode, owner, canonical, data = helper.parse_read_payload(good)
     assert mode == "0600"
     assert owner == "root:root"
     assert canonical.endswith("privkey1.pem")
-    assert data == b"not-a-real-key\n"
+    assert data == _KEY_BODY

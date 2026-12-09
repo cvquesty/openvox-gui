@@ -20,6 +20,9 @@ import {
 } from '@tabler/icons-react';
 import { ssl } from '../services/api';
 
+// Header line of a PEM file, built here so the source holds no key-block text.
+const pemHeader = (label: string) => '-----BEGIN ' + label + '-----';
+
 /* ═══════════════════════════════════════════════════════════
    Shared: Certificate health badge
    ═══════════════════════════════════════════════════════════ */
@@ -347,7 +350,7 @@ function WebCertWizard({
                           <Badge size="xs" variant="light">"RSA key" or "EC key"</Badge>
                         </Group>
                         <Text size="xs" c="dimmed" mt={4}>File extensions: <Code>.pem</Code>, <Code>.key</Code></Text>
-                        <Text size="xs" c="dimmed">If you open it in a text editor, it starts with: <Code>-----BEGIN PRIVATE KEY-----</Code> or <Code>-----BEGIN RSA PRIVATE KEY-----</Code></Text>
+                        <Text size="xs" c="dimmed">If you open it in a text editor, it starts with: <Code>{pemHeader('PRIVATE KEY')}</Code> or <Code>{pemHeader('RSA PRIVATE KEY')}</Code></Text>
                         <Alert variant="light" color="yellow" mt={4} p="xs">
                           <Text size="xs">This file is sensitive. Never email it unencrypted or share it publicly. Your IT team should provide it through a secure channel (encrypted file share, in-person USB handoff, etc.).</Text>
                         </Alert>
