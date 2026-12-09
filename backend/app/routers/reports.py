@@ -174,6 +174,39 @@ async def get_inventory_report():
         raise HTTPException(status_code=502, detail=f"PuppetDB error: {e}")
 
 
+# NOTE: fixed-path routes must be registered before /{report_hash}, or the
+# catch-all swallows them (fleet-health-snapshot answered 400 'Invalid report hash').
+@router.get("/fleet-health-snapshot")
+async def get_fleet_health_snapshot(
+    hours: int = Query(24, ge=1, le=168),
+    request: Request = None,
+):
+    """
+    Consolidated snapshot for the Fleet Health one-page PDF report.
+    See module docstring above for exact sources, bypass rules, and usage.
+    """
+    # Internal auth / bypass handling.
+    # - Middleware auto-grants a synthetic viewer for localhost clients (on-server generator).
+    # - Remote requires service token (Bearer) which middleware validates before we reach here.
+    # - Extra guard here for safety.
+    user = getattr(request.state, "user", None) if request else None
+    client_host = ""
+    if request and request.client:
+        client_host = request.client.host or ""
+    is_local = client_host in ("127.0.0.1", "::1", "localhost", "") or client_host.startswith("127.")
+
+    if not user and not is_local:
+        raise HTTPException(
+            status_code=401,
+            detail="Authentication required for /fleet-health-snapshot. "
+                   "Provide a service token via OPENVOX_REPORT_TOKEN or run the generator on the OpenVox server host."
+        )
+
+    # Viewer-level identity for the sub-calls (they only use it for the dep side-effect; we already authorized)
+    _user = (user or {}).get("user_id", "internal-report-generator") if user else "internal-report-generator"
+    return await assemble_fleet_health_snapshot(hours=hours, _user=_user)
+
+
 @router.get("/{report_hash}")
 async def get_report_detail(report_hash: str):
     """Get detailed report data including events, logs, and metrics."""
@@ -282,37 +315,6 @@ async def get_report_detail(report_hash: str):
 #   data = await _get_fleet_health_snapshot_data(hours=24)
 #
 # Authentication: viewer role or stronger (or local bypass). Returns 401/403 for remote unauthed.
-
-@router.get("/fleet-health-snapshot")
-async def get_fleet_health_snapshot(
-    hours: int = Query(24, ge=1, le=168),
-    request: Request = None,
-):
-    """
-    Consolidated snapshot for the Fleet Health one-page PDF report.
-    See module docstring above for exact sources, bypass rules, and usage.
-    """
-    # Internal auth / bypass handling.
-    # - Middleware auto-grants a synthetic viewer for localhost clients (on-server generator).
-    # - Remote requires service token (Bearer) which middleware validates before we reach here.
-    # - Extra guard here for safety.
-    user = getattr(request.state, "user", None) if request else None
-    client_host = ""
-    if request and request.client:
-        client_host = request.client.host or ""
-    is_local = client_host in ("127.0.0.1", "::1", "localhost", "") or client_host.startswith("127.")
-
-    if not user and not is_local:
-        raise HTTPException(
-            status_code=401,
-            detail="Authentication required for /fleet-health-snapshot. "
-                   "Provide a service token via OPENVOX_REPORT_TOKEN or run the generator on the OpenVox server host."
-        )
-
-    # Viewer-level identity for the sub-calls (they only use it for the dep side-effect; we already authorized)
-    _user = (user or {}).get("user_id", "internal-report-generator") if user else "internal-report-generator"
-    return await assemble_fleet_health_snapshot(hours=hours, _user=_user)
-
 
 async def assemble_fleet_health_snapshot(
     hours: int = 24,
