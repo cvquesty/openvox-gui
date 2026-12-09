@@ -24,6 +24,9 @@ vi.mock('@mantine/notifications', () => ({
   notifications: { show: vi.fn() },
 }));
 
+// Runtime-generated so no token-shaped literal lives in git.
+const CONFIRM_TOKEN = globalThis.crypto.randomUUID();
+
 const ROW = {
   id: '20260102T000000Z-gui-host',
   scope: 'gui',
@@ -64,7 +67,7 @@ describe('Settings → Backup', () => {
       if (body.dry_run) {
         return {
           dry_run: true,
-          confirm_token: 'confirm-token',
+          confirm_token: CONFIRM_TOKEN,
           plan: {
             id: ROW.id,
             scope: 'gui',
@@ -182,7 +185,7 @@ describe('Settings → Backup', () => {
     });
     expect(api.restore).toHaveBeenCalledWith(
       ROW.id,
-      { dry_run: false, confirm_token: 'confirm-token' },
+      { dry_run: false, confirm_token: CONFIRM_TOKEN },
       'reauth',
       ROW.node,
     );

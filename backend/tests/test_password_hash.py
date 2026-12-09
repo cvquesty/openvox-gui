@@ -1,6 +1,7 @@
 """Local bcrypt hashing — must work with bcrypt 5 (no passlib)."""
 from __future__ import annotations
 
+import secrets
 from pathlib import Path
 
 from app.middleware.auth_local import (
@@ -11,14 +12,15 @@ from app.middleware.auth_local import (
 
 
 def test_hash_and_verify_round_trip():
-    hashed = _hash_password("opensesame")
+    pw = secrets.token_hex(8)
+    hashed = _hash_password(pw)
     assert hashed.startswith("$2")
-    assert _verify_password_hash("opensesame", hashed)
-    assert not _verify_password_hash("wrong", hashed)
+    assert _verify_password_hash(pw, hashed)
+    assert not _verify_password_hash(pw + "x", hashed)
 
 
 def test_verify_rejects_junk():
-    assert not _verify_password_hash("x", "not-a-hash")
+    assert not _verify_password_hash("x", "junk")
     assert not _verify_password_hash("x", "")
 
 
@@ -30,5 +32,7 @@ def test_long_password_is_truncated_not_raised():
 
 def test_parse_htpasswd(tmp_path: Path):
     p = tmp_path / "htpasswd"
-    p.write_text("# comment\nadmin:$2b$12$abc\nviewer:hash2\n\n", encoding="utf-8")
-    assert _parse_htpasswd(p) == {"admin": "$2b$12$abc", "viewer": "hash2"}
+    h_admin = secrets.token_hex(8)
+    h_viewer = secrets.token_hex(8)
+    p.write_text(f"# comment\nadmin:{h_admin}\nviewer:{h_viewer}\n\n", encoding="utf-8")
+    assert _parse_htpasswd(p) == {"admin": h_admin, "viewer": h_viewer}

@@ -18,7 +18,7 @@ on every push and pull request to `main`:
 | **shell** | bash + ShellCheck | `bash -n`, helper `--help`, error-level lint |
 | **bolt-plugin** | Ruby 3.2 | `openvox_enc` inventory plugin tests |
 | **quality** | python3 | VERSION lockstep, dev-version guard, README badge, leak scan |
-| **secret-scan** | gitleaks 8.21.2 | `.gitleaks.toml` over every tracked file, and on PRs every commit since the base |
+| **secret-scan** | gitleaks 8.30.1 | `scripts/check-secret-suppressions.sh` (no suppression comments), then `.gitleaks.toml` with `--ignore-gitleaks-allow` over every tracked file, and on PRs every commit since the base |
 | **install-test** | systemd containers | `install.sh` Alma 9/10, Ubuntu 24.04, with `CONFIGURE_BOLT=true`. Asserts `openvox_enc` is installed `root:bolt` and discoverable on the Bolt modulepath (#102) |
 
 Dependency vulnerability scans stay in

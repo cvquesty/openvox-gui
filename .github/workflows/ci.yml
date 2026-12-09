@@ -207,7 +207,12 @@ jobs:
           chmod +x scripts/secret-scan.sh
           ./scripts/secret-scan.sh --install
 
-      - name: gitleaks (.gitleaks.toml)
+      - name: No secret-scanner suppression comments
+        run: |
+          chmod +x scripts/check-secret-suppressions.sh
+          ./scripts/check-secret-suppressions.sh
+
+      - name: gitleaks (.gitleaks.toml, inline allow comments ignored)
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |

@@ -2,6 +2,9 @@
 # ──────────────────────────────────────────────────────────────
 # secret-scan.sh — gitleaks scan with the repo rules (.gitleaks.toml)
 #
+#   0. No secret-scanner suppression comments (scripts/check-secret-suppressions.sh),
+#      and gitleaks always runs with --ignore-gitleaks-allow, so an inline
+#      allow comment can never hide a finding.
 #   1. Every tracked file as it is in the working tree (untracked and
 #      ignored files such as config/.env are not scanned).
 #   2. With --since <ref>: every commit in <ref>..HEAD, so a secret
@@ -21,8 +24,8 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 cd "$REPO_ROOT"
 
-GITLEAKS_VERSION="8.21.2"
-GITLEAKS_SHA256_LINUX_X64="5bc41815076e6ed6ef8fbecc9d9b75bcae31f39029ceb55da08086315316e3ba"
+GITLEAKS_VERSION="8.30.1"
+GITLEAKS_SHA256_LINUX_X64="551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
 CONFIG="$REPO_ROOT/.gitleaks.toml"
 
 fail() { echo "ERROR: $*" >&2; exit 1; }
@@ -47,7 +50,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --install) install_gitleaks; exit 0 ;;
     --since) SINCE="${2:-}"; [[ -n "$SINCE" ]] || fail "--since needs a ref"; shift 2 ;;
-    -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
     *) fail "unknown argument: $1" ;;
   esac
 done
@@ -62,13 +65,16 @@ git ls-files -z --cached | while IFS= read -r -d '' f; do
   [[ -f "$f" && ! -L "$f" ]] && printf '%s\0' "$f"
 done | tar --null -T - -cf - | tar -xf - -C "$snapshot"
 
+echo "==> suppression comments"
+"$SCRIPT_DIR/check-secret-suppressions.sh"
+
 echo "==> gitleaks: tracked files ($("$GITLEAKS" version))"
-"$GITLEAKS" dir "$snapshot" --config "$CONFIG" --redact --no-banner --exit-code 1
+"$GITLEAKS" dir "$snapshot" --config "$CONFIG" --ignore-gitleaks-allow --redact --no-banner --exit-code 1
 
 if [[ -n "$SINCE" ]]; then
   base="$(git merge-base "$SINCE" HEAD)" || fail "cannot find merge-base of $SINCE and HEAD"
   echo "==> gitleaks: commits ${base:0:12}..HEAD"
-  "$GITLEAKS" git . --config "$CONFIG" --redact --no-banner --exit-code 1 \
+  "$GITLEAKS" git . --config "$CONFIG" --ignore-gitleaks-allow --redact --no-banner --exit-code 1 \
     --log-opts="${base}..HEAD"
 fi
 

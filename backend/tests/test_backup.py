@@ -47,6 +47,10 @@ from app.services.backup_format import (
     zstd_compress,
 )
 
+# Runtime-generated stand-ins for key and certificate files (nothing is stored in git).
+_KEY_BODY = secrets.token_hex(16).encode() + b"\n"
+_CERT_BODY = secrets.token_hex(16).encode() + b"\n"
+
 
 @pytest.fixture(autouse=True)
 def _fast_scrypt(monkeypatch):
@@ -83,8 +87,8 @@ def tree(tmp_path, monkeypatch):
     (root / "config" / "openvox-gui.service").write_text("[Service]\nExecStart=/bin/true\n")
     cert = root / "puppet.pem"
     key = root / "puppet.key"
-    cert.write_text("-----BEGIN CERTIFICATE-----\nFAKE\n")
-    key.write_text("not-a-real-key\n")
+    cert.write_bytes(_CERT_BODY)
+    key.write_bytes(_KEY_BODY)
     monkeypatch.setattr(settings, "puppet_ssl_cert", str(cert))
     monkeypatch.setattr(settings, "puppet_ssl_key", str(key))
     monkeypatch.setattr(settings, "ssl_cert_path", None)
@@ -814,7 +818,7 @@ def _members(tree, backup_id):
 
 def test_permission_error_reads_allowlisted_path_via_sudo(tree, monkeypatch, caplog):
     """An unreadable Let's Encrypt live symlink is stored as the archive file."""
-    body = b"not-a-real-key\n"
+    body = _KEY_BODY
     _enable_helper(monkeypatch)
     _deny_stat(monkeypatch, _LIVE_KEY)
     monkeypatch.setattr(settings, "ssl_key_path", _LIVE_KEY)
@@ -942,7 +946,7 @@ def test_directory_listing_permission_uses_helper(tree, monkeypatch, tmp_path):
 
 def test_readable_le_symlink_is_stored_without_sudo(tree, monkeypatch, tmp_path):
     archive = tmp_path / "privkey1.pem"
-    archive.write_bytes(b"not-a-real-key\n")
+    archive.write_bytes(_KEY_BODY)
     link = tmp_path / "privkey.pem"
     link.symlink_to(archive)
     monkeypatch.delenv("OPENVOX_GUI_BACKUP_HELPER", raising=False)
@@ -966,7 +970,7 @@ def test_readable_le_symlink_is_stored_without_sudo(tree, monkeypatch, tmp_path)
     calls = _sudo_calls(monkeypatch, lambda cmd, stdin: subprocess.CompletedProcess(cmd, 1))
     created = tree.svc.create(scope="gui", label="readable-le", created_by="admin")
     members, _blob = _members(tree, created["id"])
-    assert members["files" + archive.as_posix()] == b"not-a-real-key\n"
+    assert members["files" + archive.as_posix()] == _KEY_BODY
     assert "files" + link.as_posix() not in members
     assert calls == []
 
@@ -982,7 +986,7 @@ def test_unreadable_helper_script_still_allowlists_and_uses_sudo(tree, monkeypat
     import builtins
     import io
 
-    body = b"not-a-real-key\n"
+    body = _KEY_BODY
     helper = _REPO_HELPER
     previous = stat.S_IMODE(helper.stat().st_mode)
     os.chmod(helper, 0)

@@ -1,6 +1,7 @@
 """ovox token list talks to GET /api/auth/users/{username}/tokens."""
 from __future__ import annotations
 
+import secrets
 import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -16,6 +17,10 @@ from ovox.main import cli  # noqa: E402
 
 runner = CliRunner()
 
+# Runtime-generated values (nothing secret-shaped is stored in git).
+LEAKED_VALUE = secrets.token_hex(8)
+CLI_AUTH = secrets.token_hex(8)
+
 SAMPLE_TOKENS = {
     "tokens": [
         {
@@ -30,7 +35,7 @@ SAMPLE_TOKENS = {
             "active": True,
             "notes": None,
             # Must never appear in output even if a payload includes it
-            "token": "example-token",
+            "token": LEAKED_VALUE,
         }
     ]
 }
@@ -41,31 +46,31 @@ def test_token_metadata_strips_secret_fields():
     assert cleaned["name"] == "Bolt service token"
     assert cleaned["id"] == 7
     assert "token" not in cleaned
-    assert "example-token" not in cleaned.values()
+    assert LEAKED_VALUE not in cleaned.values()
 
 
 def test_list_tokens_table_prints_metadata_not_secret():
     client = MagicMock()
     client.get.return_value = SAMPLE_TOKENS
     with patch("ovox.commands.token.get_client", return_value=client):
-        result = runner.invoke(cli, ["--token", "example-jwt", "token", "list", "bolt"])
+        result = runner.invoke(cli, ["--token", CLI_AUTH, "token", "list", "bolt"])
     assert result.exit_code == 0, result.output
     client.get.assert_called_once_with("/api/auth/users/bolt/tokens")
     assert "API tokens for bolt" in result.output
     # Rich may clip long cell text on a narrow tty; the title and flags are enough here.
     assert "yes" in result.output
     assert "never" in result.output
-    assert "example-token" not in result.output
+    assert LEAKED_VALUE not in result.output
 
 
 def test_list_tokens_json_omits_secret():
     client = MagicMock()
     client.get.return_value = SAMPLE_TOKENS
     with patch("ovox.commands.token.get_client", return_value=client):
-        result = runner.invoke(cli, ["--token", "example-jwt", "token", "list", "bolt", "--json"])
+        result = runner.invoke(cli, ["--token", CLI_AUTH, "token", "list", "bolt", "--json"])
     assert result.exit_code == 0, result.output
     assert "Bolt service token" in result.output
-    assert "example-token" not in result.output
+    assert LEAKED_VALUE not in result.output
     assert '"id"' in result.output or '"id":' in result.output
 
 
@@ -73,7 +78,7 @@ def test_list_tokens_empty():
     client = MagicMock()
     client.get.return_value = {"tokens": []}
     with patch("ovox.commands.token.get_client", return_value=client):
-        result = runner.invoke(cli, ["--token", "example-jwt", "token", "list", "alice"])
+        result = runner.invoke(cli, ["--token", CLI_AUTH, "token", "list", "alice"])
     assert result.exit_code == 0, result.output
     assert "No tokens found for user 'alice'" in result.output
 
@@ -82,6 +87,6 @@ def test_list_tokens_api_error():
     client = MagicMock()
     client.get.side_effect = OvoxAPIError(403, "Admin access required")
     with patch("ovox.commands.token.get_client", return_value=client):
-        result = runner.invoke(cli, ["--token", "example-jwt", "token", "list", "bolt"])
+        result = runner.invoke(cli, ["--token", CLI_AUTH, "token", "list", "bolt"])
     assert result.exit_code == 1
     assert "Admin access required" in result.output

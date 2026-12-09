@@ -48,6 +48,9 @@ function mount(entry: string) {
   return { el, root };
 }
 
+// Runtime-generated so no password-shaped literal lives in git.
+const PASSWORD = globalThis.crypto.randomUUID();
+
 async function signIn(el: HTMLElement) {
   const inputs = el.querySelectorAll('input');
   const user = inputs[0] as HTMLInputElement;
@@ -56,7 +59,7 @@ async function signIn(el: HTMLElement) {
   await act(async () => {
     setter?.call(user, 'ada');
     user.dispatchEvent(new Event('input', { bubbles: true }));
-    setter?.call(pass, 'secret');
+    setter?.call(pass, PASSWORD);
     pass.dispatchEvent(new Event('input', { bubbles: true }));
     el.querySelector('form')?.requestSubmit();
   });
@@ -83,7 +86,7 @@ describe('LoginPage return path', () => {
   it('navigates to the current deep link instead of reloading the dashboard', async () => {
     mounted = mount('/nodes/web.example?status=failed#facts');
     await signIn(mounted.el);
-    expect(auth.login).toHaveBeenCalledWith('ada', 'secret');
+    expect(auth.login).toHaveBeenCalledWith('ada', PASSWORD);
     expect(mounted.el.querySelector('[data-where]')?.textContent).toBe(
       '/nodes/web.example?status=failed#facts',
     );

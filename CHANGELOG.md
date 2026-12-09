@@ -11,6 +11,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.15.1-dev.5] - 2026-12-09
+
+### Security
+- **No scanner suppressions, anywhere.** The inline gitleaks allow comment on the preferred Bolt key
+  file name in `backend/app/bolt_key.py` is gone. The constant keeps its name
+  (`DEFAULT_BOLT_KEY_PREFERRED`) and value; it is now derived from the fallback name
+  (`f"{DEFAULT_BOLT_KEY_FALLBACK}_ed25519"`), so the scanner no longer mistakes a file name for a key.
+- **Tests no longer contain secret-shaped strings.** Fixtures that stood in for keys, certificates,
+  tokens and passwords are now empty files, runtime-generated random values, or generated per test run.
+  Touched: `test_bolt_key.py`, `test_backup.py`, `test_backup_root_helper.py`,
+  `test_password_hash.py`, `test_service_tokens.py`, `tests/ovox/test_token_list.py`,
+  the Ruby `inventory_test.rb`, `Login.test.tsx` and `BackupSettings.test.tsx`.
+- **New guard: `scripts/check-secret-suppressions.sh`.** Fails on any secret-scanner suppression
+  comment (gitleaks inline allow, the detect-secrets allowlist pragma, GitGuardian and ggshield ignore
+  comments, trufflehog ignore comments, noqa/nosec for hardcoded-password codes) and on a tracked gitleaks
+  ignore file. It runs from `scripts/secret-scan.sh`, the CI `secret-scan` job and the pre-commit
+  hook, and has its own shell test.
+- **gitleaks always runs with `--ignore-gitleaks-allow`** (CI, `scripts/secret-scan.sh` and the
+  pre-commit hook), so an inline comment can never hide a finding.
+
+### Changed
+- gitleaks pinned version raised from 8.21.2 to 8.30.1 (tarball checksum verified) in
+  `scripts/secret-scan.sh` and `.pre-commit-config.yaml`.
+- AGENTS.md "Credentials in Source": fake and "obvious fake" secret strings are forbidden, tests use
+  runtime generation, empty files or mocks, and the scanner may never be silenced.
+
 ## [3.15.1-dev.4] - 2026-12-08
 
 ### Fixed

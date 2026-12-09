@@ -6,8 +6,9 @@ from app.config import Settings, bolt_private_key_path
 from app.routers import bolt_runtime
 
 
-def _touch(path, text="not-a-private-key"):
-    path.write_text(text, encoding="utf-8")
+def _touch(path):
+    """Create an empty file. The resolver only checks that the file exists."""
+    path.touch()
     return str(path)
 
 
@@ -31,9 +32,9 @@ def test_falls_back_even_when_no_key_exists(tmp_path):
 def test_explicit_path_wins(tmp_path):
     _touch(tmp_path / "id_bolt_ed25519")
     got = bolt_key.resolve_bolt_private_key(
-        bolt_dir=str(tmp_path), explicit="/somewhere/else/example-key"
+        bolt_dir=str(tmp_path), explicit="/somewhere/else/custom-bolt-file"
     )
-    assert got == "/somewhere/else/example-key"
+    assert got == "/somewhere/else/custom-bolt-file"
 
 
 def test_custom_names_and_env_override(tmp_path):

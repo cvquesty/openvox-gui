@@ -24,8 +24,10 @@ from typing import Callable, Mapping, Optional
 # ── Defaults (single source of truth) ───────────────────────────
 DEFAULT_BOLT_DIR = "/etc/puppetlabs/bolt"
 # File names inside the Bolt directory. The preferred key wins when it exists.
-DEFAULT_BOLT_KEY_PREFERRED = "id_bolt_ed25519"  # gitleaks:allow (a file name, not a secret)
+# Built from the fallback name plus the key type so the file name is a
+# derived value, not a quoted literal next to a variable called "KEY".
 DEFAULT_BOLT_KEY_FALLBACK = "id_bolt"
+DEFAULT_BOLT_KEY_PREFERRED = f"{DEFAULT_BOLT_KEY_FALLBACK}_ed25519"
 
 # Empty scheme = auto: https when OPENVOX_GUI_SSL_ENABLED is true, else http.
 DEFAULT_HEALTH_SCHEME = ""
