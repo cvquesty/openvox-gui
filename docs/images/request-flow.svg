@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 200" role="img" aria-labelledby="title desc">
+  <title id="title">Request flow</title>
+  <desc id="desc">A browser or ovox request reaches the GUI API, which queries OpenVox services with the console agent certificate.</desc>
+  <rect width="960" height="200" fill="#F7F8FA"/>
+  <text x="24" y="32" fill="#08275C" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="18" font-weight="700">Request flow</text>
+  <g font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#08275C">
+    <rect x="24" y="64" width="150" height="72" rx="10" fill="#E8F1FE" stroke="#0D6EFD" stroke-width="2"/>
+    <text x="99" y="96" text-anchor="middle" font-weight="700">Browser</text>
+    <text x="99" y="116" text-anchor="middle" fill="#5C6470" font-size="12">or ovox</text>
+    <rect x="230" y="64" width="170" height="72" rx="10" fill="#FFFFFF" stroke="#0D6EFD" stroke-width="2"/>
+    <text x="315" y="96" text-anchor="middle" font-weight="700">Reverse proxy</text>
+    <text x="315" y="116" text-anchor="middle" fill="#5C6470" font-size="12">optional TLS :443</text>
+    <rect x="456" y="64" width="170" height="72" rx="10" fill="#0D6EFD"/>
+    <text x="541" y="96" text-anchor="middle" fill="#FFFFFF" font-weight="700">GUI :4567</text>
+    <text x="541" y="116" text-anchor="middle" fill="#FFFFFF" font-size="12">cookie or token</text>
+    <rect x="682" y="64" width="250" height="72" rx="10" fill="#FFFFFF" stroke="#0D6EFD" stroke-width="2"/>
+    <text x="807" y="96" text-anchor="middle" font-weight="700">CA, compiler, OpenVoxDB</text>
+    <text x="807" y="116" text-anchor="middle" fill="#5C6470" font-size="12">mTLS with the agent cert</text>
+  </g>
+  <g stroke="#0D6EFD" stroke-width="2" fill="none">
+    <path d="M174 100 H230"/>
+    <path d="M400 100 H456"/>
+    <path d="M626 100 H682"/>
+  </g>
+  <text x="24" y="172" fill="#5C6470" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12">Direct installs can skip the proxy and open https://console.example.com:4567. The sample nginx.conf listens on 8080 and is not installed for you.</text>
+</svg>

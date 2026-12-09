@@ -1,10 +1,11 @@
 # Provisioning (VM builder)
 
-**Status:** alpha, 3.15.0 train. Port of the standalone
+**Status:** shipped in **3.15.0**. Port of the standalone
 [openvox-ovbuilder](https://github.com/cvquesty/openvox-ovbuilder) provisioner.
-VMware vCenter is the first provider; bare metal is planned
+VMware vCenter is the provider that ships; bare metal is planned
 ([#173](https://github.com/cvquesty/openvox-gui/issues/173)).
-Port map, decisions and remaining work: [OVBUILDER_PLAN.md](OVBUILDER_PLAN.md).
+The page is **Infrastructure → Provisioning**. The CLI is `ovox vm`
+([CLI.md](CLI.md)). Port map and leftover decisions: [OVBUILDER_PLAN.md](OVBUILDER_PLAN.md).
 
 **Infrastructure → Provisioning** (`/provisioning`; the old `/vmbuilder`
 link redirects) creates a VMware VM from a vCenter template and joins it to

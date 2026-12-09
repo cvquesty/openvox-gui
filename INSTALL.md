@@ -4,17 +4,158 @@
 
 This guide will walk you through installing OpenVox GUI on your server. Don't worry if you're new to this - we'll explain everything step by step!
 
-**After install, read:** [docs/FEATURES.md](docs/FEATURES.md) (what every page does) · [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (single vs clustered).
+**After install, read:** [docs/README.md](docs/README.md) (the index) · [docs/FEATURES.md](docs/FEATURES.md) (what every page does) · [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Table of Contents
 
-1. [Before You Start](#before-you-start)
-2. [Quick Installation (Recommended)](#quick-installation-recommended)
-3. [Step-by-Step Installation](#step-by-step-installation)
-4. [After Installation](#after-installation)
-5. [Troubleshooting Installation](#troubleshooting-installation)
-6. [Advanced Installation Options](#advanced-installation-options)
-7. [Advanced Installations (Extra Large / Clustered Estates)](#advanced-installations-extra-large--clustered-estates)
+1. [Choose a topology](#choose-a-topology)
+2. [Before You Start](#before-you-start)
+3. [Quick Installation (Recommended)](#quick-installation-recommended)
+4. [Step-by-Step Installation](#step-by-step-installation)
+5. [After Installation](#after-installation)
+6. [Troubleshooting Installation](#troubleshooting-installation)
+7. [Advanced Installation Options](#advanced-installation-options)
+8. [Advanced Installations (Extra Large / Clustered Estates)](#advanced-installations-extra-large--clustered-estates)
+
+---
+
+## Choose a topology
+
+Pick one before you edit `install.conf`. The installer is the same script. The answer file is what changes.
+
+![All-in-one](docs/images/topology-aio.svg)
+
+![Dedicated console](docs/images/topology-dedicated.svg)
+
+![Clustered](docs/images/topology-cluster.svg)
+
+```mermaid
+flowchart LR
+  subgraph aio [1. All-in-one]
+    gui1[GUI :4567]
+    ca1[Server and CA :8140]
+    db1[OpenVoxDB :8081]
+    gui1 --- ca1 --- db1
+  end
+  subgraph dedicated [2. Dedicated console]
+    gui2[Console :4567]
+    ca2[CA VIP :8140]
+    comp2[Compiler VIP :8140]
+    db2[OpenVoxDB :8081]
+    gui2 --> ca2
+    gui2 --> comp2
+    gui2 --> db2
+  end
+  subgraph cluster [3. Clustered]
+    vip[Operator VIP]
+    cA[Console A]
+    cB[Console B]
+    pg[(Postgres openvox_gui)]
+    vip --> cA
+    vip --> cB
+    cA --> pg
+    cB --> pg
+  end
+```
+
+### 1. All-in-one (start here)
+
+The GUI, the CA, the compiler, and usually OpenVoxDB share one host. This is what `sudo ./install.sh` is built for.
+
+| | |
+| --- | --- |
+| Where | The OpenVox Server |
+| Database | SQLite at `/opt/openvox-gui/data/openvox_gui.db`, unless you set Postgres |
+| CA | Leave `PUPPET_CA_HOST` empty. The GUI uses `PUPPET_SERVER_HOST` and local `puppetserver ca` |
+| Bolt | Local transport plus the ENC plugin |
+| Agents | `--server` is this host |
+
+**Sizing.** A small estate (up to the low thousands of agents) fits this shape. Give the host at least 2 GB of RAM for the GUI on top of OpenVox Server, and 1 GB of free disk before you mirror packages. The mirror can be much larger. Leave `RUN_INITIAL_SYNC=false` until you know you want it.
+
+**Firewall.** The installer opens `APP_PORT` (4567/tcp) when `CONFIGURE_FIREWALL=true`. Agents already need 8140 to this host. OpenVoxDB on the same host does not need 8081 open to the world.
+
+**TLS.** Out of the box the GUI speaks HTTP on 4567, often with a browser warning if you put a certificate on it later. Put Apache or nginx on 443 and proxy to `http://127.0.0.1:4567`, or set `SSL_ENABLED=true` and point `SSL_CERT_PATH` / `SSL_KEY_PATH` at a certificate. The sample `nginx.conf` listens on **8080** and is an example, not something `install.sh` enables.
+
+### 2. Dedicated console
+
+The GUI moves to its own node inside the environment. That node is an **agent**. It is not a compiler and it does not run the CA.
+
+Do this before `install.sh`:
+
+1. Install the OpenVox agent on the console. Sign its certificate on the CA.
+2. Make sure the service user (`puppet` by default) can read the private key.
+3. In `install.conf`, set:
+   - `PUPPET_SERVER_HOST` to the **compiler VIP**
+   - `PUPPET_CA_HOST` to the **CA VIP** (not a compiler, not this console)
+   - `PUPPETDB_HOST` to the OpenVoxDB read VIP
+   - `CONFIGURE_ENC=false` on the console. Compilers get `enc.py` from `scripts/bootstrap-compiler-enc.sh`
+   - `OPENVOX_GUI_DB_BACKEND=postgresql` plus a superuser DSN and an app password, if this console should outlive a single disk
+4. Allow the console's certname in the CA and OpenVoxDB `auth.conf` rules you care about (certificate status, and Jolokia if you want Insights charts). [docs/METRICS.md](docs/METRICS.md).
+
+The long checklist, including what still lives only on the console, is [What a separate console needs](#what-a-separate-console-needs).
+
+**Firewall, from the console.**
+
+| To | Port | Why |
+| --- | --- | --- |
+| CA VIP | 8140/tcp | Sign, revoke, clean |
+| Compiler VIP and each compiler | 8140/tcp | Classes, environments, status |
+| OpenVoxDB | 8081/tcp | Nodes, reports, facts |
+| Compilers and agents | 22/tcp | OpenBolt |
+| Postgres | 5432/tcp | Application database, if it is not local |
+
+**Firewall, toward the console.** Operators need 4567/tcp, or 443/tcp if you terminate TLS in a proxy. Compilers need to reach the console on 4567/tcp so `enc.py` can classify. Agents that install from this console's mirror need 4567/tcp (or 8140/tcp if you also publish `/packages` there).
+
+**TLS.** The console's calls to the CA, compilers, and OpenVoxDB use the agent certificate (`PUPPET_SSL_CERT`, `PUPPET_SSL_KEY`, `PUPPET_SSL_CA`). Browsers are a separate certificate: the proxy certificate, or `SSL_ENABLED` on uvicorn.
+
+### 3. Clustered / multi-datacenter
+
+Two or more consoles, compilers behind a VIP, a CA VIP, OpenVoxDB behind its own VIP, and **one** PostgreSQL database named `openvox_gui` that every console shares. That database is not `puppetdb`. Each can have its own Spock mesh. The runbook is [docs/CLUSTERED_SHARED_DB.txt](docs/CLUSTERED_SHARED_DB.txt).
+
+On top of topology 2:
+
+- The same `OPENVOX_GUI_SECRET_KEY` on every console. Generate it with `openssl rand -hex 32`. If they differ, LDAP passwords and other encrypted settings decrypt on one site and fail on the other.
+- The same `OPENVOX_GUI_DATABASE_URL`.
+- `OPENVOX_GUI_VIP_HOSTS` set to the name operators type in the browser, so sessions survive a console failover. [docs/VIP_SESSIONS.md](docs/VIP_SESSIONS.md).
+- After the first login: **Settings → Application Configuration → Cluster**, deployment mode **Clustered**, then the compiler FQDNs, OpenVoxDB FQDNs, and CA members.
+- Code moves with **Stage**, then **Activate**, so compilers flip together.
+
+**Sizing.** Treat this as an estate design, not a GUI checkbox. A rough ladder is in [Expected sizing](#expected-sizing-guidance-not-a-quote). The GUI process is the small part. Compilers and OpenVoxDB dominate.
+
+**Unattended.** All three topologies use the same answer file:
+
+```bash
+cp install.conf.example install.conf
+# set hosts, ports, and AUTH_BACKEND. Keep passwords in the environment
+# or in install.conf on the host only — never in git.
+sudo ./install.sh -c install.conf
+```
+
+`install.conf.example` sets `OPENVOX_GUI_DB_BACKEND=postgresql`. If you delete that line, `install.sh` falls back to **SQLite**. That is the right fallback for all-in-one. It is the wrong fallback for topology 3.
+
+**Check the install.**
+
+```bash
+sudo systemctl status openvox-gui
+curl -fsS "http://127.0.0.1:4567/health"
+ovox --version
+```
+
+`/health` returns `{"status":"ok","version":"..."}`. `/ready` also checks the database. `ovox --version` matches that version and the footer once you can log in. The first admin password is in `/opt/openvox-gui/config/.credentials` when you left `ADMIN_PASSWORD` empty. Change it, then delete that file.
+
+On a clustered console, also run:
+
+```bash
+sudo /opt/openvox-gui/scripts/estate-health-check.sh
+```
+
+**Uninstall.**
+
+```bash
+sudo ./install.sh --uninstall
+```
+
+That asks you to confirm, then removes `/opt/openvox-gui`, the `ovox` symlink, the GUI and provisioner units, and the product sudoers drop-in. It does not remove the `bolt` user, `/opt/openvox-pkgs`, Postgres, firewall rules, or the puppetserver package mount. There is no `--keep-data` switch. Copy `/opt/openvox-gui/data` first if you need it. Script details: [docs/SCRIPTS.md](docs/SCRIPTS.md).
 
 ---
 
@@ -658,15 +799,13 @@ UVICORN_WORKERS="1"
 
 ### Uninstalling
 
-To completely remove OpenVox GUI:
+To remove the GUI install tree:
 
 ```bash
-# This will remove everything
 sudo ./install.sh --uninstall
-
-# To keep data but remove the service:
-sudo ./install.sh --uninstall --keep-data
 ```
+
+Confirm with `y` when asked. This deletes `/opt/openvox-gui` (including `data/`), the `ovox` symlink, the `openvox-gui` and provisioner units, and `/etc/sudoers.d/openvox-gui-users*`. It does not remove the `bolt` user, `/opt/openvox-pkgs`, a Postgres database, firewall rules, or a puppetserver `/packages` mount. Copy `data/` aside first if you still need the ENC. There is no `--keep-data` flag.
 
 ---
 
@@ -674,9 +813,9 @@ sudo ./install.sh --uninstall --keep-data
 
 Now that you have OpenVox GUI installed:
 
-1. **Read the User Guide** to learn how to use all the features
+1. **Read the [documentation index](docs/README.md)** so you know which page matches the job
 2. **Configure Your Settings** in the web interface under Settings
-3. **Set Up Regular Backups** of `/opt/openvox-gui/data/`
+3. **Set up backups** — Settings → Backup, or `ovox backup`. See [docs/BACKUP.md](docs/BACKUP.md)
 4. **Check for Updates** regularly - see the [Update Guide](UPDATE.md)
 
 ---
@@ -700,6 +839,23 @@ Now that you have OpenVox GUI installed:
 | **Classification segments roles** | Compilers and OpenVoxDB hosts are fleet members too. ENC groups such as **Puppet Compiler** and **PuppetDB** keep roles visible and manageable without inventing a second inventory system. |
 
 ### Basic design (conceptual)
+
+```mermaid
+flowchart TB
+  agents[Agents and operators]
+  cvip[Compiler VIP]
+  dvip[OpenVoxDB VIP]
+  compilers[compiler1 through compilerN]
+  ovdb[ovdb1 through ovdbN]
+  gui[OpenVox GUI consoles]
+  agents --> cvip
+  agents --> dvip
+  cvip --> compilers
+  dvip --> ovdb
+  gui --> cvip
+  gui --> dvip
+  gui --> compilers
+```
 
 ```text
                          Agents / operators

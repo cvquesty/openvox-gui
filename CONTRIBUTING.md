@@ -33,7 +33,7 @@ The best thing about Open Source software is you can fix it yourself and contrib
 
 We will review the PR and merge it as soon as possible. It's that simple!
 
-**Current stable:** **3.14.0** ([Releases](https://github.com/cvquesty/openvox-gui/releases)). See [docs/STATUS.md](docs/STATUS.md) and the version badge on the [README](README.md). Report bugs with the version from the GUI footer or `curl -k https://your-server:4567/api/health`.
+**Current stable:** **3.15.0** ([Releases](https://github.com/cvquesty/openvox-gui/releases)). See [docs/STATUS.md](docs/STATUS.md) and the version badge on the [README](README.md). Report bugs with the version from the GUI footer or `curl -fsS http://127.0.0.1:4567/health` (or `https://` when the listener has TLS). The health URL is `/health`, not `/api/health`. Documentation index: [docs/README.md](docs/README.md).
 
 > If you like our project but don't have the time to contribute, that's just fine. There are other easy ways to support us and show your appreciation.
 > - Star the project on GitHub

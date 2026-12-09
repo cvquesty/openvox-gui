@@ -1,8 +1,8 @@
 # LDAP / Active Directory Authentication Guide
 
-**OpenVox GUI Version:** see root `VERSION` (doc refreshed for **3.12** train; LDAP behaviour stable since 3.6+)
+**OpenVox GUI Version:** see root `VERSION` (behavior below matches **3.15.0**).
 
-This guide explains how to configure OpenVox GUI to authenticate users against an LDAP directory server (OpenLDAP, 389 Directory Server, Red Hat Directory Server, or Microsoft Active Directory). Configure via **Settings → Application Configuration → LDAP**, or the API. Sessions use httpOnly JWT cookies (see [VIP_SESSIONS.md](VIP_SESSIONS.md) for multi-console).
+This guide explains how to configure OpenVox GUI to authenticate users against an LDAP directory server (OpenLDAP, 389 Directory Server, Red Hat Directory Server, or Microsoft Active Directory). Open **Settings → Application Configuration** (the page title is **Settings**) and the **Auth Settings** tab. Sessions use httpOnly JWT cookies (see [VIP_SESSIONS.md](VIP_SESSIONS.md) for multi-console).
 
 ## Table of Contents
 
@@ -12,7 +12,7 @@ This guide explains how to configure OpenVox GUI to authenticate users against a
 4. [Configuration Reference](#configuration-reference)
 5. [Directory Server Presets](#directory-server-presets)
 6. [Per-User Authentication Source](#per-user-authentication-source)
-7. [Group-to-Role Mapping](#group-to-role-mapping)
+7. [Group fields on the form](#group-fields-on-the-form)
 8. [Active Directory Specifics](#active-directory-specifics)
 9. [Testing Your Configuration](#testing-your-configuration)
 10. [Troubleshooting LDAP](#troubleshooting-ldap)
@@ -47,10 +47,9 @@ When a user logs in, OpenVox GUI checks the user's configured authentication sou
 When a new user authenticates via LDAP for the first time:
 
 1. OpenVox GUI creates a local user record automatically
-2. The initial role is determined by LDAP group membership (see [Group-to-Role Mapping](#group-to-role-mapping))
-3. If no group matches, the configured default role is assigned (typically `viewer`)
-4. The local password hash is set to a placeholder — the user always authenticates via LDAP
-5. Administrators can change the user's role at any time via the UI
+2. The role is the configured **default role**, and only `viewer` or `certops` are accepted. Anything else is saved as `viewer`. LDAP group names are not consulted.
+3. The local password hash is set to a placeholder — the user always authenticates via LDAP
+4. Administrators change the role later in **User Manager**. Sign-in never promotes or demotes an existing user.
 
 ---
 
@@ -207,27 +206,13 @@ Click the ⇌ (switch) icon in the user table's **Actions** column to change a u
 
 ---
 
-## Group-to-Role Mapping
+## Group fields on the form
 
-When LDAP group mapping is configured, new LDAP users are assigned a role based on their group memberships:
+The Auth Settings form still has **Admin Group**, **Operator Group**, and **Viewer Group**. Those values are stored with the LDAP configuration. **Sign-in does not read them.** A new account gets the default role (`viewer` or `certops`). An existing account keeps the role you set in User Manager.
 
-| Priority | LDAP Group Config | Assigned Role |
-|----------|-------------------|---------------|
-| 1 (highest) | Admin Group | `admin` — Full access |
-| 2 | Operator Group | `operator` — Deploy & manage |
-| 3 | Viewer Group | `viewer` — Read only |
-| 4 (fallback) | No match | Default Role (configurable) |
+That is deliberate in the login path: LDAP proves the password, and the console does not grant `admin` or `operator` because someone is in a directory group. If you need operators, create them (or promote them) in User Manager after the first successful login.
 
-### Example
-
-If your LDAP directory has these groups:
-- `openvox-admins` → Map to **Admin Group**
-- `openvox-ops` → Map to **Operator Group**
-- `openvox-viewers` → Map to **Viewer Group**
-
-A user who is a member of `openvox-ops` will be auto-provisioned with the `operator` role on first login.
-
-> **Note**: Administrators can always override a user's role locally after they've been provisioned, regardless of their LDAP group membership.
+The helper `resolve_role_from_groups()` exists in the backend and is not called by login. Treat the group boxes as unused until a release note says otherwise.
 
 ---
 

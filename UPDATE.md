@@ -4,6 +4,31 @@
 
 This guide explains how to update your existing OpenVox GUI installation to the latest version. Updates bring new features, bug fixes, and security improvements.
 
+![Upgrade path](docs/images/upgrade-path.svg)
+
+```mermaid
+flowchart LR
+  fetch[git fetch on the console]
+  maint[Maintenance page]
+  deploy[update_local.sh or deploy.sh]
+  health["GET /health and a login"]
+  resume[Maintenance off]
+  fetch --> maint --> deploy --> health --> resume
+```
+
+`ovox` is updated with the GUI. They share one version. After the restart, `ovox --version` should match the number in the website footer.
+
+Moving from **3.14.2** to **3.15.0** is this same path. Two things to do on purpose:
+
+- Set `OPENVOX_GUI_SECRET_KEY` if the service then refuses to start. `openssl rand -hex 32` is enough. Use the same value on every console that shares the database. Secrets saved under the old built-in default have to be typed again (LDAP bind, vCenter, cluster secrets).
+- Postgres consoles need a `pg_dump` at least as new as the server. `scripts/ensure-pg-client.sh` runs during update. If backup still complains, see [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
+
+The encrypted backup design is [docs/BACKUP.md](docs/BACKUP.md). Take one before you upgrade a console you would miss:
+
+```bash
+ovox backup create --label "before upgrade"
+```
+
 ## Table of Contents
 
 1. [Before You Update](#before-you-update)
@@ -28,7 +53,7 @@ After an update, verify with:
 ovox --version
 ```
 
-See the full [ovox documentation](ovox/README.md) for details on its independent versioning.
+See the [ovox command reference](docs/CLI.md). The CLI version is the GUI version. It is not numbered on its own.
 
 ### Important Preparation Steps
 

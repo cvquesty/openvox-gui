@@ -37,6 +37,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - AGENTS.md "Credentials in Source": fake and "obvious fake" secret strings are forbidden, tests use
   runtime generation, empty files or mocks, and the scanner may never be silenced.
 
+### Documentation
+- **Operator documentation.** New index at `docs/README.md`, plus
+  configuration, script, `ovox`, and OpenBolt references. Installation
+  now walks all three topologies (all-in-one, dedicated console,
+  clustered) with diagrams. Stale 3.14 version claims, Casual/Formal
+  theme names, the removed Puppetfile Manager blurb, `ovox` commands
+  that were never implemented, the LDAP group-to-role story, the
+  maintenance flag path, and `install.sh --keep-data` were corrected.
+  The pages describe the tree on `main` (`VERSION`) and name **3.15.0**
+  as the latest stable tag.
+
 ## [3.15.1-dev.4] - 2026-12-08
 
 ### Fixed

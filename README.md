@@ -20,7 +20,7 @@
 [![GitHub Issues](https://img.shields.io/github/issues/cvquesty/openvox-gui?style=flat-square)](https://github.com/cvquesty/openvox-gui/issues)
 [![Last Commit](https://img.shields.io/github/last-commit/cvquesty/openvox-gui?style=flat-square)](https://github.com/cvquesty/openvox-gui/commits/main)
 
-[Installation](INSTALL.md) · [**Status**](docs/STATUS.md) · [Features](docs/FEATURES.md) · [Architecture](docs/ARCHITECTURE.md) · [VIP sessions](docs/VIP_SESSIONS.md) · [ovox CLI](ovox/README.md) · [Troubleshooting](TROUBLESHOOTING.md) · [Changelog](CHANGELOG.md)
+[Installation](INSTALL.md) · [**Docs index**](docs/README.md) · [Status](docs/STATUS.md) · [Features](docs/FEATURES.md) · [ovox CLI](docs/CLI.md) · [Troubleshooting](TROUBLESHOOTING.md) · [Changelog](CHANGELOG.md)
 
 </div>
 
@@ -41,13 +41,13 @@ OpenVox GUI is like a dashboard for your car, but for your servers. If you use O
 
 `ovox` is a full-featured, noun-verb style command-line client (think `gh`, `kubectl`, or `git`). It is a **core subsystem** of OpenVox GUI — not an afterthought:
 
-- `ovox nodes list --failed`, `ovox certs sign web01`, `ovox pql '...'`, `ovox infra health`, `ovox token generate`
+- `ovox nodes list --status failed`, `ovox certs sign web01.example.com`, `ovox pql '...'`, `ovox infra health`, `ovox token generate`
 - Ships automatically with the GUI and symlinked at `/usr/local/bin/ovox` (exact Puppet/OpenVox convention)
 - Thin client: talks to the same FastAPI backend as the web UI
 - Ideal for operators, scripts, CI/CD, and anyone who lives in the terminal
 - Full support for long-lived service tokens, dynamic Bolt inventory via `openvox_enc`, and infrastructure tuning
 
-See the dedicated **[ovox documentation](ovox/README.md)** for the complete command reference.
+See the **[ovox command reference](docs/CLI.md)** for every command that ships today.
 
 ## 📸 Screenshots
 
@@ -60,8 +60,8 @@ See the dedicated **[ovox documentation](ovox/README.md)** for the complete comm
 
 ## 🚀 Quick Start
 
-> **Most common path = all-in-one:** install OpenVox GUI **on your OpenVox Server** (same host as puppetserver / agent). That is what Quick Start and `install.sh` optimize for.  
-> **Clustered / multi-DC** (dedicated console, separate compilers/CA/PDB) is fully supported in the 3.14 train — see [docs/STATUS.md](docs/STATUS.md) and the Advanced section of [INSTALL.md](INSTALL.md).
+> **Most common path = all-in-one:** install OpenVox GUI **on your OpenVox Server** (same host as the compiler, the CA, and the agent). That is what Quick Start and `install.sh` optimize for.
+> A **dedicated console** and a **clustered / multi-datacenter** estate are supported too. Pick one in [INSTALL.md](INSTALL.md#choose-a-topology).
 
 If you just want to get up and running quickly, log in to your OpenVox Server and run:
 
@@ -81,28 +81,23 @@ That's it! For detailed installation instructions, see the [Installation Guide](
 
 ## 📚 Documentation
 
+The full map, with every guide and reference page, is **[docs/README.md](docs/README.md)**.
+
 | Doc | Contents |
 |-----|----------|
-| **[docs/STATUS.md](docs/STATUS.md)** | **Where we are** — AIO vs clustered readiness, 3.12.1-dev train |
-| **[docs/FEATURES.md](docs/FEATURES.md)** | Canonical page-by-page feature inventory |
-| [INSTALL.md](INSTALL.md) | **AIO first**; clustered in advanced section |
-| [UPDATE.md](UPDATE.md) | Clone-then-deploy updates, maintenance windows |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | System design, single vs clustered console |
-| [docs/VIP_SESSIONS.md](docs/VIP_SESSIONS.md) | Dual-console VIP session / poll behaviour (3.12+) |
-| [docs/CLUSTERED_SHARED_DB.txt](docs/CLUSTERED_SHARED_DB.txt) | Clustered DB + Spock runbook (two databases, two meshes) |
-| [docs/LDAP.md](docs/LDAP.md) | LDAP / Active Directory |
-| [docs/SUDOERS.md](docs/SUDOERS.md) | Service-user sudo rules |
-| [docs/METRICS.md](docs/METRICS.md) | Jolokia / auth.conf for Insights JMX charts |
-| [docs/HOST_HEALTH.md](docs/HOST_HEALTH.md) | Serving-estate OS metrics |
-| [docs/INSTALLER.md](docs/INSTALLER.md) | Agent package mirror + bootstrap on 8140 |
-| [docs/PERFORMANCE.md](docs/PERFORMANCE.md) | GUI workers, caches, SWR |
-| [docs/TUNING.md](docs/TUNING.md) | `ovox infra` JVM / server tuning |
-| [ovox/README.md](ovox/README.md) | CLI reference |
+| **[docs/README.md](docs/README.md)** | **Index** — start here |
+| **[docs/STATUS.md](docs/STATUS.md)** | Current stable, what 3.15.0 added |
+| **[docs/FEATURES.md](docs/FEATURES.md)** | Page-by-page feature inventory |
+| [INSTALL.md](INSTALL.md) | Three topologies: all-in-one, dedicated console, clustered |
+| [UPDATE.md](UPDATE.md) | Upgrades and maintenance windows |
+| [docs/CONFIGURATION.md](docs/CONFIGURATION.md) | `.env` settings and defaults |
+| [docs/CLI.md](docs/CLI.md) | `ovox` command reference |
+| [docs/SCRIPTS.md](docs/SCRIPTS.md) | Every script |
+| [docs/BOLT.md](docs/BOLT.md) | OpenBolt and the ENC inventory plugin |
+| [docs/BACKUP.md](docs/BACKUP.md) | Encrypted backup and restore |
 | [TROUBLESHOOTING.md](TROUBLESHOOTING.md) | Common failures |
 | [CHANGELOG.md](CHANGELOG.md) | Full version history |
 | [SECURITY.md](SECURITY.md) | Vulnerability reporting |
-| [docs/TESTING.md](docs/TESTING.md) | Local and GitHub Actions test suite |
-| [docs/releases/](docs/releases/) | Stable release press kits |
 
 ## ✨ Main Features
 
@@ -114,11 +109,12 @@ That's it! For detailed installation instructions, see the [Installation Guide](
 - Nodes OpsTable / filters / export; node detail **Run OpenVox**, purge, classify
 - Reports list + detail (hash prefix / peer-aware); exit code **2** = successful apply with changes
 
-### Infrastructure — CA, Orchestration, Agent Install, Cert Audit
+### Infrastructure — CA, Orchestration, Agent Install, Provisioning, Cert Audit
 - CA: sign/revoke/clean, trusted facts; **remote CA HTTP API** on dedicated consoles (`OPENVOX_GUI_PUPPET_CA_HOST` = CA VIP)
-- Bolt command/task/plan; ENC groups as targets; **one run per click** for result tabs
-- Agent package mirror + one-liners on **8140** ([INSTALLER.md](docs/INSTALLER.md))
-- Certificate Audit for CA vs PDB orphans
+- OpenBolt command/task/plan; ENC groups as targets; **one run per click** for result tabs ([docs/BOLT.md](docs/BOLT.md))
+- Agent package mirror + one-liners on **8140** and on the GUI port ([INSTALLER.md](docs/INSTALLER.md))
+- **Provisioning** (VMware): clone a template, bootstrap the agent, sign the CSR ([docs/PROVISIONING.md](docs/PROVISIONING.md))
+- Certificate Audit for CA versus OpenVoxDB orphans
 
 ### Classification & Code — ENC + r10k
 - ENC deep merge Common → Environment → Group → Node; HTTP classify for agents
@@ -130,7 +126,6 @@ That's it! For detailed installation instructions, see the [Installation Guide](
 - PQL console, Fact / Resource explorers, Package Inventory + export actions
 
 ### Insights — Monitoring, catalog, Inventory, Logs
-- **Puppetfile Manager**: Forge pin report for the control-repo Puppetfile on GitHub. Commit selected updates to staging. Does not deploy.
 - NOC **Monitoring** wallboard + 13-page metrics catalog (compliance, performance, Server/DB health, **Host Health**, …)
 - Only **Host Health** time series persist on server disk (`data/host_metrics/`); other series are RAM/browser/OpenVoxDB — see FEATURES.md
 - Log Viewer: journal/file; clustered **CA vs compiler** tabs
@@ -139,10 +134,11 @@ That's it! For detailed installation instructions, see the [Installation Guide](
 - Application config: users, LDAP, **cluster topology**, console **VIP hosts**, shared DB URL / SECRET_KEY, encrypted secrets
 - SSL wizard (org / Let’s Encrypt / Puppet certs)
 - Roles: **admin / operator / certops / viewer**; httpOnly JWT + denylist; dual-console VIP session safety ([VIP_SESSIONS.md](docs/VIP_SESSIONS.md))
-- Themes: Casual / Formal; command palette ⌘/Ctrl+K
+- Themes: **light**, **dark**, and **robots** (header control). Command palette ⌘/Ctrl+K
+- **Backup** under Settings, plus `ovox backup` / `ovox restore` ([docs/BACKUP.md](docs/BACKUP.md))
 
 ### ovox CLI
-Same API as the UI — nodes, certs, pql, infra, token, maintenance. See [ovox/README.md](ovox/README.md).
+Same API as the UI — nodes, certs, pql, infra, token, maintenance, backup, and `ovox vm`. See [docs/CLI.md](docs/CLI.md).
 
 ## 🖥️ ovox CLI — First-Class Command Line Experience
 
@@ -153,7 +149,7 @@ It is a thin, fast, noun-verb CLI that reuses the exact same backend API as the 
 ```bash
 ovox login
 ovox status
-ovox nodes list --failed
+ovox nodes list --status failed
 ovox certs sign web01.example.com
 ovox pql 'nodes[certname] { facts.os.family = "RedHat" }'
 ovox infra health
@@ -170,7 +166,7 @@ ovox token generate --user bolt --name "Bolt service account" --expires 0
 - Excellent for operators who prefer the terminal, scripting, and CI
 - Powers advanced workflows: long-lived service tokens for the dedicated `bolt` user, authenticated dynamic Bolt inventory (`openvox_enc` plugin), and safe infrastructure tuning
 
-Full documentation, command reference, and examples live in the **[ovox subdirectory](ovox/README.md)**.
+Full documentation lives in the **[ovox command reference](docs/CLI.md)**.
 
 ## 🛠️ System Requirements
 
@@ -247,33 +243,28 @@ sudo /opt/openvox-gui/venv/bin/python /opt/openvox-gui/scripts/manage_users.py r
 sudo /opt/openvox-gui/venv/bin/python /opt/openvox-gui/scripts/manage_users.py list
 ```
 
-## Current train (3.14) and versioning
+## Current release
 
-**Current stable:** **3.14.2** (`v3.14.2`).  
+**Latest stable tag:** **3.15.0** (`v3.15.0`). Previous stable: **3.14.2**.
+**`main` today:** **3.15.1-dev.4** (the badge above). That train adds the Bolt key picker and the health wait before backup and fleet-health jobs.
 Full map: [docs/STATUS.md](docs/STATUS.md) · features: [docs/FEATURES.md](docs/FEATURES.md) · history: [CHANGELOG.md](CHANGELOG.md).
 
-### 3.14.2 headlines
-- **Agent install uses the CA VIP** — clustered `install.bash` no longer bakes the compiler
-- **Bolt on a fresh install** — `openvox_enc` is copied and installed
-- **Package mirror** — one failed package does not abort the rest; OpenVox 8 and 9 together
+### 3.15.0 headlines
+- **Backup and restore** — Settings → Backup, `ovox backup` / `ovox restore`, nightly timer, including Postgres consoles
+- **Provisioning** — Infrastructure → Provisioning builds VMware guests and enrolls them as agents
+- **HA status** — Settings → Services explains Pacemaker, Corosync, and DRBD
+- **Secret key required** — the service refuses an unset `OPENVOX_GUI_SECRET_KEY` unless debug is on
+
+### Still in the product from 3.14
+- **AIO still first** — install on the OpenVox Server; SQLite is fine there
+- **Clustered ops** — `OPENVOX_GUI_PUPPET_CA_HOST` is the CA VIP, not a compiler
+- **Package mirror** — OpenVox 8 and 9; unselected trees are pruned
+- **Run OpenVox** — agent exit 2 is success
 - **Python 3.11+** — the installer supplies 3.12 when the system Python is older
-- **Nodes count** — classified and unclassified lists no longer double-count a certname
-- **Keyboard access** — rows, icon buttons, and the command palette
-
-### 3.14.0 headlines (still in the product)
-- **AIO still first** — install on the OpenVox Server; SQLite; local services
-- **Clustered ops** — Code Deploy / Hiera / Agent Install without compiler sudo TTY; `OPENVOX_GUI_PUPPET_CA_HOST` is the CA VIP
-- **Lean PDB + last-good fleet** — one PuppetDB VIP, lean report extract, VIP probe cannot wipe a known fleet
-- **Monitoring paints** — measured chart width, duration axes, Fleet Population dual axis
-- **Package mirror** — EL9/EL10 + OpenVox 8/9 only; unselected apt/yum trees are pruned (will not fill a 70G disk)
-- **Run OpenVox** — agent exit 2 is success; Human tab shows Puppet CLI
-
-### Earlier 3.x (still in the product)
-- **3.12.0** clustered consoles / one fleet status · **3.10.6** performance / SWR · **3.7** Insights / maintenance · **3.6** agent installer, SSL wizard, RBAC
 
 ### How we version
-- **Stable:** `MAJOR.MINOR.PATCH` (e.g. **3.14.2**)
-- **Pre-release:** `3.14.3-dev.N` / `3.15.0-rc.N` (PEP 440 only — not `gamma`) · ovox lockstep with GUI
+- **Stable:** `MAJOR.MINOR.PATCH` (for example **3.15.0**)
+- **Pre-release:** `3.15.1-dev.N` / `3.16.0-rc.N` (PEP 440 only — not `gamma`) · ovox lockstep with the GUI
 - **Branch:** `main` only · GitHub Releases only for intentional stables
 
 > **Metrics:** [docs/METRICS.md](docs/METRICS.md) · Host Health: [docs/HOST_HEALTH.md](docs/HOST_HEALTH.md)

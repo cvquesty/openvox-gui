@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 280" role="img" aria-labelledby="title desc">
+  <title id="title">All-in-one install</title>
+  <desc id="desc">One OpenVox Server host runs the GUI, the CA, the compiler, OpenVoxDB, and Bolt.</desc>
+  <rect width="720" height="280" fill="#F7F8FA"/>
+  <text x="24" y="32" fill="#08275C" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="18" font-weight="700">Topology 1 — all-in-one</text>
+  <rect x="24" y="52" width="672" height="200" rx="14" fill="#FFFFFF" stroke="#0D6EFD" stroke-width="2"/>
+  <text x="48" y="80" fill="#0D6EFD" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" font-weight="700">One OpenVox Server host</text>
+  <g font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#08275C">
+    <rect x="48" y="100" width="190" height="56" rx="8" fill="#E8F1FE" stroke="#0D6EFD"/>
+    <text x="143" y="124" text-anchor="middle" font-weight="700">OpenVox GUI :4567</text>
+    <text x="143" y="142" text-anchor="middle" fill="#5C6470" font-size="12">SQLite or Postgres</text>
+    <rect x="264" y="100" width="190" height="56" rx="8" fill="#E8F1FE" stroke="#0D6EFD"/>
+    <text x="359" y="124" text-anchor="middle" font-weight="700">Server + CA :8140</text>
+    <text x="359" y="142" text-anchor="middle" fill="#5C6470" font-size="12">local puppetserver ca</text>
+    <rect x="480" y="100" width="190" height="56" rx="8" fill="#E8F1FE" stroke="#0D6EFD"/>
+    <text x="575" y="124" text-anchor="middle" font-weight="700">OpenVoxDB :8081</text>
+    <text x="575" y="142" text-anchor="middle" fill="#5C6470" font-size="12">often on this host</text>
+    <text x="48" y="196" fill="#5C6470">Agents compile against this host. Bolt uses the local transport.</text>
+    <text x="48" y="220" fill="#5C6470">Leave PUPPET_CA_HOST empty. install.sh is enough.</text>
+  </g>
+</svg>

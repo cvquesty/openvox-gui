@@ -4,7 +4,7 @@
 
 ## Philosophy
 
-- **CLI first, noun-verb style** (like `gh`, `kubectl`, `git`): `ovox nodes list --failed`, `ovox certs sign web01.example.com`
+- **CLI first, noun-verb style** (like `gh`, `kubectl`, `git`): `ovox nodes list --status failed`, `ovox certs sign web01.example.com`
 - Thin client — zero new server logic. Everything goes through the existing FastAPI REST API that powers the web GUI.
 - Works on the GUI host, or from another machine pointed at any OpenVox GUI instance. The GUI itself may be an all-in-one OpenVox Server or a dedicated console.
 - Future TUI (`ovox tui`) for interactive dashboards, PQL REPL, log tailing, etc. using Textual.
@@ -21,7 +21,7 @@
 
 ```bash
 cd ovox
-pip install -e .[tui]   # includes textual for the TUI
+pip install -e '.[tui]'   # installs Textual; there is no ovox tui command yet
 ovox --help
 ```
 
@@ -29,8 +29,8 @@ ovox --help
 
 The project follows **Semantic Versioning (SemVer 2.0.0) + pre-releases** (canonized across AGENTS.md, skills, scripts, and docs).
 
-- Stable releases: clean `MAJOR.MINOR.PATCH` (e.g. **3.14.0**). These are intentional and high-signal ("only when necessary").
-- Development trains: pre-release identifiers on the upcoming stable, e.g. `3.14.1-dev.N`, `3.15.0-rc.N`.
+- Stable releases: clean `MAJOR.MINOR.PATCH` (current stable **3.15.0**). These are intentional and high-signal.
+- Development trains: pre-release identifiers on the upcoming stable, e.g. `3.15.1-dev.N`, `3.16.0-rc.N`.
   - Daily workflow = ordinary git pushes with root `VERSION` lockstep. Prefer PEP 440 labels (`rc`/`a`/`b`/`dev`) so `pip install` of this package succeeds.
 - GUI feature map: [docs/FEATURES.md](../docs/FEATURES.md).
 - Promotion to stable: Use the `/release` skill (or an explicit maintainers promote) when a pre-release train is ready for users. It promotes to clean stable SemVer, creates the stable tag, pushes it, and prepares the manual GitHub Release.
@@ -42,7 +42,7 @@ As of OpenVox GUI 3.7.3, the `ovox` CLI is versioned in lockstep with the main p
 - `ovox/ovox/__init__.py` (`__version__`)
 - `ovox/pyproject.toml` (the Python package version)
 
-This means that when the GUI is released as (for example) **3.14.0**, the shipped `ovox` CLI carries exactly the same version string (`ovox --version` should match the GUI footer / `/api/health`).
+This means that when the GUI is released as **3.15.0**, the shipped `ovox` CLI carries exactly the same version string (`ovox --version` should match the GUI footer and `GET /health`).
 
 At runtime the CLI prefers (in order):
 1. `OPENVOX_CLI_VERSION` or `OPENVOX_VERSION` environment variable
@@ -58,14 +58,14 @@ This model keeps development velocity high (pre-release tags + deploys on every 
 
 ```bash
 # First time: authenticate against your OpenVox GUI instance
-ovox login --url https://openvox.questy.org:4567
+ovox login --url https://console.example.com:4567
 
 # See fleet overview
 ovox status
 
 # List nodes
 ovox nodes list
-ovox nodes list --status failed --env production
+ovox nodes list --status failed --environment production
 
 # Inspect a node
 ovox nodes show web01.example.com
@@ -76,7 +76,8 @@ ovox pql '...' --format markdown     # Perfect for Slack / email
 ovox pql '...' --format csv > out.csv
 
 # Certificate operations
-ovox certs list --pending
+ovox certs list
+ovox certs pending
 ovox certs sign web01.example.com
 ovox certs revoke oldbox.example.com --clean
 
@@ -86,11 +87,8 @@ ovox certs trusted-facts --key pp_role
 ovox certs trusted-facts -k pp_role -v webserver
 ovox certs trusted-facts --certname web01.example.com --json
 
-# Code deployment
-ovox deploy run --environment production
-
-# Interactive TUI (future)
-ovox tui
+# There is no `ovox deploy` or `ovox tui` yet. Code deployment is the website.
+# Full command list: docs/CLI.md
 ```
 
 ## Configuration
@@ -106,31 +104,28 @@ Environment variables (override config):
 - `OPENVOX_TOKEN` — Bearer token for direct use in scripts/CI
 - `OPENVOX_OUTPUT` — `table` (default) or `json`
 
-## Command Groups (Planned / Implemented)
+## Commands that exist
 
-| Group     | Examples                                      | Status      |
-|-----------|-----------------------------------------------|-------------|
-| status    | `ovox status`                                 | Core        |
-| nodes     | list, show, facts, reports, run, purge        | Core        |
-| certs     | list, pending, sign, revoke, clean, audit     | Core        |
-| pql       | `ovox pql '...' --format markdown|csv|json|table` | Core     |
-| deploy    | run, status, history                          | Planned     |
-| bolt      | task, plan, run                               | Planned     |
-| facts     | list, search, outliers                        | Planned     |
-| enc       | get, set, delete, tree                        | Planned     |
-| logs      | tail, search, node                            | Planned     |
-| config    | get, set, puppet, hiera                       | Planned     |
-| metrics   | compliance, performance, health               | Planned     |
-| infra     | health, settings show/set, recommend, tune    | Core        |
-| token     | generate (long-lived service tokens for Bolt/automation) | Core |
-| vm        | connections, inventory, images, presets, build, builds, status, cancel, machines, power, snapshot, destroy | Alpha (3.15.0) |
-| db-*      | db-backup, db-restore, db-reseed (ENC recovery)       | Core |
-| users     | list, create, role                            | Planned     |
-| tui       | Interactive full-screen modes                 | Future      |
+The canonical list, with every flag, is [docs/CLI.md](../docs/CLI.md). Short version:
+
+| Command | Subcommands | Status |
+| --- | --- | --- |
+| `status`, `login`, `logout`, `whoami` | — | Ships |
+| `nodes` | `list`, `show` | Ships. `--status`, not `--failed`. No `facts` / `run` / `purge`. |
+| `certs` | `list`, `pending`, `sign`, `revoke`, `trusted-facts` | Ships. `list` is pending-only unless `--all`. No `audit` subcommand. |
+| `pql` | — | Ships |
+| `infra` | `health`, `recommend`, `tune`, `set`, `settings`, `maintenance` | Ships |
+| `maintenance` | `status`, `enable`, `disable` | Ships |
+| `token` | `generate`, `list` | Ships |
+| `backup`, `restore` | create, list, show, download, verify, prune | Ships in 3.15.0 |
+| `vm` | connections, inventory, images, presets, build, builds, status, cancel, machines, power, snapshot, destroy | Ships in 3.15.0 (VMware) |
+| `db-backup`, `db-restore`, `db-reseed` | — | Ships. Plain data-dir copy, separate from `ovox backup`. |
+
+Not implemented, despite older tables: `deploy`, `bolt`, `facts`, `enc`, `logs`, `config`, `metrics`, `users`, `tui`. Use the website for those.
 
 See `ovox <group> --help` for subcommand details.
 
-### Provisioning (`ovox vm`, 3.15.0 alpha)
+### Provisioning (`ovox vm`, shipped in 3.15.0)
 
 Thin client over `/api/provisioning` (see `docs/PROVISIONING.md`); same
 roles as the web page.
@@ -216,7 +211,7 @@ JSON output is stable and machine-parseable for jq, scripts, and monitoring.
 Example:
 
 ```bash
-ovox nodes list --failed -o json | jq -r '.[].certname'
+ovox nodes list --status failed -o json | jq -r '.[].certname'
 ```
 
 ## Maintenance (3.7.3+)

@@ -6,7 +6,7 @@ This document describes the high-level architecture of OpenVox GUI, with special
 
 OpenVox GUI is a full-stack application that provides both a **web interface** and a **command-line interface** (`ovox`) for managing an OpenVox (open-source Puppet) infrastructure.
 
-**Version line:** see root `VERSION` and [CHANGELOG.md](../CHANGELOG.md). **Current stable:** 3.14.0 (AIO + clustered). Status snapshot: [STATUS.md](STATUS.md). Features: [FEATURES.md](FEATURES.md).
+**Version line:** see root `VERSION` and [CHANGELOG.md](../CHANGELOG.md). **Current stable:** 3.15.0 (all-in-one, dedicated console, and clustered). Status: [STATUS.md](STATUS.md). Features: [FEATURES.md](FEATURES.md). Index: [README.md](README.md).
 
 The system has two primary user interfaces that are treated as equals:
 
@@ -29,6 +29,31 @@ Both are clients of one FastAPI backend. There is no separate public vs internal
 **3.12 VIP sessions:** dual consoles behind one LB hostname need identical `SECRET_KEY`, shared Postgres, and `vip_hosts` / `OPENVOX_GUI_VIP_HOSTS`. SPA `access_mode=vip|direct` softens polls and never hard-reloads on 401. See [VIP_SESSIONS.md](VIP_SESSIONS.md).
 
 ## High-Level Component Diagram
+
+![Architecture](images/architecture.svg)
+
+![Request flow](images/request-flow.svg)
+
+```mermaid
+flowchart LR
+  browser[Browser]
+  ovox[ovox CLI]
+  api[FastAPI :4567]
+  db[(openvox_gui)]
+  ca[CA :8140]
+  compiler[Compiler :8140]
+  pdb[OpenVoxDB :8081]
+  bolt[OpenBolt SSH]
+  browser --> api
+  ovox --> api
+  api --> db
+  api --> ca
+  api --> compiler
+  api --> pdb
+  api --> bolt
+```
+
+The ASCII picture below is the same layout, for readers without a diagram renderer.
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐

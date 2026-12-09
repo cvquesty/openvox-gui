@@ -4,7 +4,7 @@
 
 This guide helps you solve common problems with OpenVox GUI. Think of it as your "fix-it" manual - we'll start with the most common issues and work our way to more complex ones.
 
-**Related docs:** [FEATURES.md](docs/FEATURES.md) · [VIP_SESSIONS.md](docs/VIP_SESSIONS.md) · [ARCHITECTURE.md](docs/ARCHITECTURE.md)
+**Related docs:** [docs/README.md](docs/README.md) · [FEATURES.md](docs/FEATURES.md) · [VIP_SESSIONS.md](docs/VIP_SESSIONS.md) · [ARCHITECTURE.md](docs/ARCHITECTURE.md) · [CLI.md](docs/CLI.md)
 
 ## Table of Contents
 
@@ -18,6 +18,7 @@ This guide helps you solve common problems with OpenVox GUI. Think of it as your
 8. [Data and Report Issues](#data-and-report-issues)
 8a. [GUI node count ≠ PuppetDB](#gui-node-count--puppetdb)
 8b. [Backups](#backups)
+8c. [Provisioning builds sit in queued](#provisioning-builds-sit-in-queued)
 9. [Certificate Problems](#certificate-problems)
 10. [CA log noise (already signed / no CSR)](#ca-log-noise-already-signed--no-csr)
 11. [Update and Deployment Issues](#update-and-deployment-issues)
@@ -297,8 +298,28 @@ Upgrading a host whose venv was built on Python 3.10 (for example Ubuntu
 
    # Either stop the other service or change OpenVox GUI port
    sudo nano /opt/openvox-gui/config/.env
-   # Change APP_PORT=4567 to another port
+   # The listen port is --port on ExecStart in openvox-gui.service
+   # (install.sh writes it from APP_PORT). OPENVOX_GUI_APP_PORT in
+   # .env is what the app and health checks read. Change both, then:
+   #   sudo systemctl daemon-reload && sudo systemctl restart openvox-gui
    ```
+
+   **Refuses to start: secret key unset:**
+
+   The journal says the secret key is unset and debug is off. Put a
+   real value in `/opt/openvox-gui/config/.env`:
+
+   ```bash
+   # Generate on the console. Do not commit it. Use the same value
+   # on every console that shares the database.
+   openssl rand -hex 32
+   ```
+
+   Set `OPENVOX_GUI_SECRET_KEY` to that hex string and restart. If this
+   console used to start with the built-in default, encrypted settings
+   (LDAP bind password, vCenter, cluster secrets) will not decrypt.
+   Type them again in Settings. Do not turn `OPENVOX_GUI_DEBUG=true`
+   on a shared console just to skip this check.
 
    **Permission problems:**
 
@@ -807,6 +828,24 @@ alert names a console the list could not reach; check that console's service
 and HTTPS on its GUI port from the other console.
 
 ---
+
+## Provisioning builds sit in queued
+
+**Symptoms:** Infrastructure → Provisioning accepts a build and it stays `queued`. Nothing happens in vCenter.
+
+**Cause:** `OPENVOX_GUI_PROVISIONING_RUNNER` defaults to `worker`, which means `openvox-gui-provisioner.service` must be running. The web process does not build the VM itself.
+
+```bash
+sudo systemctl status openvox-gui-provisioner
+sudo systemctl enable --now openvox-gui-provisioner
+sudo journalctl -u openvox-gui-provisioner -n 80 --no-pager
+```
+
+A connection error in that log is vCenter (host, user, TLS), not the worker. Settings for the connection are in the Provisioning **Settings** tab, which is admin-only. The `OPENVOX_GUI_VCENTER_*` values in `.env` are only a seed.
+
+`OPENVOX_GUI_PROVISIONING_FAKE=true` uses an in-memory provider. Leave it false on a real console. Older notes mention `OPENVOX_GUI_VMBUILDER_FAKE`; the setting the code reads is `OPENVOX_GUI_PROVISIONING_FAKE`.
+
+Full walkthrough: [docs/PROVISIONING.md](docs/PROVISIONING.md). CLI: `ovox vm builds`.
 
 ## Certificate Problems
 

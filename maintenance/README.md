@@ -46,7 +46,7 @@ In your OpenVox GUI virtual host (usually in `/etc/httpd/conf.d/openvox-gui.conf
     # ... existing SSL configuration ...
 
     # === Maintenance Mode ===
-    # When /var/www/maintenance/maintenance.flag exists, serve the nice page
+    # When /opt/openvox-gui/data/maintenance.flag exists, serve the nice page
     # instead of proxying to the GUI backend.
     RewriteEngine On
     RewriteCond /opt/openvox-gui/data/maintenance.flag -f
@@ -68,12 +68,15 @@ In your OpenVox GUI virtual host (usually in `/etc/httpd/conf.d/openvox-gui.conf
 ### 3. Activate / Deactivate maintenance mode
 
 ```bash
-# Enable maintenance page
-sudo touch /var/www/maintenance/maintenance.flag
+# Prefer the CLI. It writes the flag and maintenance.json together.
+ovox maintenance enable --message "Short window" --eta "15 minutes" --yes
+
+# The flag Apache actually checks:
+#   /opt/openvox-gui/data/maintenance.flag
 sudo systemctl reload httpd
 
-# Disable maintenance page (return to normal GUI)
-sudo rm -f /var/www/maintenance/maintenance.flag
+# Disable
+ovox maintenance disable --yes
 sudo systemctl reload httpd
 ```
 

@@ -13,7 +13,7 @@ This is the canonical “what does the product do?” inventory. Installation an
 
 | Surface | Role |
 |---------|------|
-| **Web UI** | React 19 + Mantine 7 + Vite 7; JWT **httpOnly cookie** session; dual themes (Casual / Formal) |
+| **Web UI** | React 19 + Mantine 9 + Vite 8; JWT **httpOnly cookie** session; themes **light**, **dark**, and **robots** |
 | **ovox CLI** | Thin noun-verb client of the same FastAPI API; version lockstep with root `VERSION` |
 | **Backend** | FastAPI + uvicorn (multi-worker), systemd `openvox-gui`, runs as service user (usually `puppet`) |
 | **App DB** | SQLite (singleton) or Postgres **`openvox_gui`** (required for clustered / dual console) — **never** the `puppetdb` database |
@@ -72,7 +72,7 @@ Groups match `frontend/src/components/AppShell.tsx`. Expand/collapse is remember
 **Global chrome**
 
 - Command palette (**⌘/Ctrl+K**)
-- Theme toggle (Casual / Formal)
+- Theme cycle (**light** → **dark** → **robots**). The header tooltip names the current theme. Older notes called these Formal and Casual; the maintenance HTML files still use those filenames.
 - Active sessions indicator
 - Background activity tray (long runs)
 - Version / update notice via `/api/version` (not dual-node HTML ETags)
@@ -148,7 +148,7 @@ Groups match `frontend/src/components/AppShell.tsx`. Expand/collapse is remember
 
 ### Provisioning (`/provisioning`)
 
-- Port of the standalone **openvox-ovbuilder** VMware provisioner (3.15.0 train, alpha). `/vmbuilder` redirects here
+- Shipped in **3.15.0**. Port of the standalone **openvox-ovbuilder** VMware provisioner. `/vmbuilder` redirects here. VMware is the provider that ships; bare metal is still planned.
 - Provider-agnostic core (identity, NICs, size, bootstrap, CSR challenge, jobs, classifier); **VMware vCenter** is the first provider; bare metal is [#173](https://github.com/cvquesty/openvox-gui/issues/173)
 - Form: hostname/FQDN (also the VM name), IPv4, netmask or prefix, gateway, DNS servers and search domains, extra NICs (static or DHCP), vCPU / memory / disk
 - Live vCenter inventory: datacenter, DRS cluster or standalone ESXi host, resource pool, VM folder, datastore or Storage DRS cluster, port groups, template (default prefix `ovbuilder-`)
@@ -345,16 +345,15 @@ OpenAPI: `/api/docs` when enabled on the instance.
 
 ## ovox CLI (first-class)
 
-Installed at `/usr/local/bin/ovox` with the GUI. Groups include (see [ovox/README.md](../ovox/README.md)):
+Installed at `/usr/local/bin/ovox` with the GUI. The command reference is [CLI.md](CLI.md):
 
-- `ovox login` / status  
-- `ovox nodes …`  
-- `ovox certs …` (list, sign, trusted-facts, …)  
-- `ovox pql`  
-- `ovox infra` (health, recommend, tune)  
-- `ovox token`  
-- `ovox maintenance`  
-- DB backup/restore helpers where packaged  
+- `login`, `logout`, `whoami`, `status`, `pql`
+- `nodes list|show` (filter with `--status`, not `--failed`)
+- `certs list|sign|revoke|pending|trusted-facts` (audit is the website page)
+- `infra health|recommend|tune|settings`, and `infra maintenance`
+- `maintenance`, `token`, `backup`, `restore`
+- `vm` for Infrastructure → Provisioning
+- `db-backup`, `db-restore`, `db-reseed` (directory copy and ENC reseed; not the encrypted backup)
 
 Same RBAC as the web UI via session or service token.
 
@@ -370,7 +369,11 @@ Same RBAC as the web UI via session or service token.
 | Host Health sysstat | [HOST_HEALTH.md](HOST_HEALTH.md) |
 | GUI performance (workers, SWR) | [PERFORMANCE.md](PERFORMANCE.md) |
 | JVM / server tuning via ovox | [TUNING.md](TUNING.md) |
-| Maintenance pages + flag | UPDATE.md + `ovox maintenance` |
+| Maintenance pages + flag | [../maintenance/README.md](../maintenance/README.md) + `ovox maintenance` |
+| Encrypted backup and restore | [BACKUP.md](BACKUP.md) |
+| OpenBolt | [BOLT.md](BOLT.md) |
+| `.env` reference | [CONFIGURATION.md](CONFIGURATION.md) |
+| Every script | [SCRIPTS.md](SCRIPTS.md) |
 | Dual-console VIP sessions | [VIP_SESSIONS.md](VIP_SESSIONS.md) |
 | Shared DB / two Spock meshes (runbook) | [CLUSTERED_SHARED_DB.txt](CLUSTERED_SHARED_DB.txt) |
 | Estate health (clustered) | [ESTATE_HEALTH.md](ESTATE_HEALTH.md) |
