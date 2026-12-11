@@ -4,7 +4,7 @@ This is the operator and contributor map for automated tests. The suite is
 **moderate and CI-first**: it proves code contracts without a live Puppet
 estate.
 
-**Current train:** see root `VERSION` (**3.14.0** stable).
+**Current train:** see root `VERSION` (**3.15.1-dev.5** on `main`; latest stable tag **3.15.0**).
 
 ## What CI runs
 

@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 180" role="img" aria-labelledby="title desc">
+  <title id="title">Upgrade path</title>
+  <desc id="desc">Enable maintenance, deploy the new tree, check health, then disable maintenance.</desc>
+  <rect width="960" height="180" fill="#F7F8FA"/>
+  <text x="24" y="32" fill="#08275C" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="18" font-weight="700">Upgrade path</text>
+  <g font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#08275C">
+    <rect x="24" y="60" width="160" height="64" rx="10" fill="#E8F1FE" stroke="#0D6EFD" stroke-width="2"/>
+    <text x="104" y="88" text-anchor="middle" font-weight="700">1. Fetch git</text>
+    <text x="104" y="106" text-anchor="middle" fill="#5C6470" font-size="12">on the console</text>
+    <rect x="214" y="60" width="170" height="64" rx="10" fill="#E8F1FE" stroke="#0D6EFD" stroke-width="2"/>
+    <text x="299" y="88" text-anchor="middle" font-weight="700">2. Maintenance</text>
+    <text x="299" y="106" text-anchor="middle" fill="#5C6470" font-size="12">ovox or the script</text>
+    <rect x="414" y="60" width="170" height="64" rx="10" fill="#0D6EFD"/>
+    <text x="499" y="88" text-anchor="middle" fill="#FFFFFF" font-weight="700">3. deploy.sh</text>
+    <text x="499" y="106" text-anchor="middle" fill="#FFFFFF" font-size="12">venv, UI, units</text>
+    <rect x="614" y="60" width="150" height="64" rx="10" fill="#E8F1FE" stroke="#0D6EFD" stroke-width="2"/>
+    <text x="689" y="88" text-anchor="middle" font-weight="700">4. /health</text>
+    <text x="689" y="106" text-anchor="middle" fill="#5C6470" font-size="12">and a login</text>
+    <rect x="794" y="60" width="142" height="64" rx="10" fill="#E8F1FE" stroke="#0D6EFD" stroke-width="2"/>
+    <text x="865" y="88" text-anchor="middle" font-weight="700">5. Resume</text>
+    <text x="865" y="106" text-anchor="middle" fill="#5C6470" font-size="12">disable flag</text>
+  </g>
+  <g stroke="#0D6EFD" stroke-width="2" fill="none">
+    <path d="M184 92 H214"/>
+    <path d="M384 92 H414"/>
+    <path d="M584 92 H614"/>
+    <path d="M764 92 H794"/>
+  </g>
+</svg>

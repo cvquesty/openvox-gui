@@ -10,10 +10,12 @@ These pages are designed to be served **statically by Apache** (or nginx) so the
 
 ## Provided Pages
 
-| File                        | Theme     | Tone                  | Best For                     |
-|-----------------------------|-----------|-----------------------|------------------------------|
-| `maintenance-formal.html`   | Formal    | Professional, calm    | Corporate / production environments |
-| `maintenance-casual.html`   | Casual    | Friendly, whimsical   | Teams that enjoy the fun illustrations and dark mode |
+| File                        | Look                         | What the installer does |
+|-----------------------------|------------------------------|-------------------------|
+| `maintenance-formal.html`   | Light page, VoxPupuli blue   | Copied to `maintenance.html` (the page Apache serves) |
+| `maintenance-casual.html`   | Dark page, orange accents    | Kept beside it. Not selected automatically. |
+
+These filenames are older than the application themes. The GUI themes are **light**, **dark**, and **robots**. The maintenance pages do not follow that setting.
 
 Both pages are completely self-contained (Tailwind via CDN for rapid visual quality + easy customization).
 
@@ -46,7 +48,7 @@ In your OpenVox GUI virtual host (usually in `/etc/httpd/conf.d/openvox-gui.conf
     # ... existing SSL configuration ...
 
     # === Maintenance Mode ===
-    # When /var/www/maintenance/maintenance.flag exists, serve the nice page
+    # When /opt/openvox-gui/data/maintenance.flag exists, serve the nice page
     # instead of proxying to the GUI backend.
     RewriteEngine On
     RewriteCond /opt/openvox-gui/data/maintenance.flag -f
@@ -68,12 +70,15 @@ In your OpenVox GUI virtual host (usually in `/etc/httpd/conf.d/openvox-gui.conf
 ### 3. Activate / Deactivate maintenance mode
 
 ```bash
-# Enable maintenance page
-sudo touch /var/www/maintenance/maintenance.flag
+# Prefer the CLI. It writes the flag and maintenance.json together.
+ovox maintenance enable --message "Short window" --eta "15 minutes" --yes
+
+# The flag Apache actually checks:
+#   /opt/openvox-gui/data/maintenance.flag
 sudo systemctl reload httpd
 
-# Disable maintenance page (return to normal GUI)
-sudo rm -f /var/www/maintenance/maintenance.flag
+# Disable
+ovox maintenance disable --yes
 sudo systemctl reload httpd
 ```
 
@@ -89,8 +94,8 @@ ErrorDocument 503 /maintenance.html
 
 ## Branding Notes
 
-- **Formal page**: Uses VoxPupuli Blue (`#0D6EFD`) and a clean light design.
-- **Casual page**: Uses the signature orange (`#EC8622`), dark background, and includes a simple stylized fox SVG inspired by the official OpenVox fox-V logo.
+- `maintenance-formal.html` uses VoxPupuli Blue (`#0D6EFD`) and a light background. The installer copies this file to `maintenance.html`.
+- `maintenance-casual.html` uses orange (`#EC8622`), a dark background, and a simple fox drawing. Orange here is the page accent. The official fox logo is not modified.
 
 For production use, replace the placeholder fox emoji / simple SVG with the real OpenVox logo asset (copy from your deployed frontend static assets or reference the path served by Apache).
 
@@ -113,7 +118,7 @@ The official logo must remain the unmodified version from the voxpupuli/logos re
   - Ensure proper permissions (644 on flag/JSON/HTML, 755 on data dir, a+rX on `maintenance/` assets) so the web server user can read them.
   - Best-effort reload of Apache so the RewriteCond takes effect immediately.
 - A shell `trap 'disable_maintenance_page' EXIT ERR INT TERM` guarantees the flag is removed on any exit (success, failure, or hard kill/interrupt).
-- Web users (through properly configured Apache) see the branded themed page (Formal or Casual, with OpenVox fox SVG) instead of errors/JSON/502s the entire time.
+- Web users (through Apache) see `maintenance.html` instead of an error or a 502 while the script runs. That file is a copy of `maintenance-formal.html`.
 - The backend 503 middleware and `ovox maintenance status` reflect the same state.
 - All underlying Puppet/OpenVox services (Server, DB, Bolt, agents) continue running normally.
 
@@ -124,7 +129,7 @@ The scripts document the recommended workflow in their headers and call the help
 - `/opt/openvox-gui/data/maintenance.json` (rich details for backend + CLI)
 
 **Canonical HTML (for Apache Alias):**
-- `/opt/openvox-gui/maintenance/maintenance.html` (maintained from `maintenance-formal.html` or `maintenance-casual.html`)
+- `/opt/openvox-gui/maintenance/maintenance.html` (copied from `maintenance-formal.html`; `maintenance-casual.html` stays as the other file)
 
 Manual control remains available via `ovox maintenance enable/disable/status` (or directly touching the flag files).
 
@@ -155,7 +160,7 @@ The static HTML pages are only one part of a complete maintenance system. As of 
 
 4. **Static pages** (this directory)
    - Served by Apache when the flag is present (see `apache-maintenance.conf`).
-   - Two variants matching the existing Formal and Casual themes.
+   - Two HTML files, `maintenance-formal.html` and `maintenance-casual.html`. The names are filenames. The GUI themes are light, dark, and robots.
 
 5. **Apache integration**
    - Use the `RewriteCond` + `Alias` pattern in `apache-maintenance.conf`.
@@ -191,10 +196,10 @@ This combination (static pages + backend 503s + rich CLI + flag-driven Apache) g
 
 ## Future Improvement Ideas
 
-- Make the maintenance page theme-aware (detect `?theme=casual` or read a cookie).
+- Make the maintenance page follow the GUI theme (`light`, `dark`, or `robots`) instead of a fixed HTML file.
 - Ship the maintenance pages as part of the installer and provide an `ovox maintenance enable/disable` command.
 - Add a simple API endpoint that returns maintenance status so the page can auto-refresh with real-time updates.
 
 ---
 
-These pages were created to match the existing dual-theme system and branding of OpenVox GUI.
+These pages were drawn when the GUI had two themes. The GUI now cycles light, dark, and robots. The HTML filenames were left as they are.

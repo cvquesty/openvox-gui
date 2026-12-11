@@ -40,11 +40,15 @@ PUPPET_SERVER_PORT="8140"
 #ENC_API_BASE="https://openvox.example.com:4567"
 
 # ─── Application database (GUI ENC / users / secrets) ─────────
-# Product policy: use PostgreSQL database openvox_gui for production
-# (singleton GUI or clustered). SQLite is lab-only; it cannot survive
-# console loss or a second console.
+# SQLite is fine for one console on one server. Use PostgreSQL database
+# openvox_gui when more than one console shares users, classification,
+# and secrets. It is not the puppetdb database.
 #
-# postgresql = provision via scripts/bootstrap-openvox-gui-db.sh at install
+# This example sets postgresql. install.sh uses sqlite when this key is
+# unset (interactive install and ./install.sh -y). A single server can
+# set sqlite here, or delete the line. postgresql also needs
+# OPENVOX_GUI_DB_ADMIN_DSN and OPENVOX_GUI_DB_APP_PASSWORD or the
+# installer will not create the database.
 OPENVOX_GUI_DB_BACKEND="postgresql"
 # Superuser DSN used ONLY at install to CREATE role/db (not stored as app URL):
 # Form: postgresql://postgres:<superuser-password>@ovdb1.example.com:5432/postgres

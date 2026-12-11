@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 200" role="img" aria-labelledby="bak-title bak-desc">
+  <title id="bak-title">Backup and restore</title>
+  <desc id="bak-desc">Settings and ovox call one API. The archive is an encrypted tar.zst file on the console that created it. Restore checks the checksum, takes a safety copy, then writes files and the application database.</desc>
+  <rect width="960" height="200" fill="#F7F8FA"/>
+  <text x="24" y="32" fill="#08275C" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="18" font-weight="700">Backup and restore</text>
+  <g font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#08275C">
+    <rect x="24" y="58" width="150" height="72" rx="10" fill="#E8F1FE" stroke="#0D6EFD" stroke-width="2"/>
+    <text x="99" y="90" text-anchor="middle" font-weight="700">Settings</text>
+    <text x="99" y="108" text-anchor="middle" fill="#5C6470" font-size="12">or ovox backup</text>
+    <rect x="214" y="58" width="160" height="72" rx="10" fill="#0D6EFD"/>
+    <text x="294" y="90" text-anchor="middle" fill="#FFFFFF" font-weight="700">Same API</text>
+    <text x="294" y="108" text-anchor="middle" fill="#FFFFFF" font-size="12">admin only</text>
+    <rect x="414" y="58" width="180" height="72" rx="10" fill="#FFFFFF" stroke="#0D6EFD" stroke-width="2"/>
+    <text x="504" y="90" text-anchor="middle" font-weight="700">.ovbk archive</text>
+    <text x="504" y="108" text-anchor="middle" fill="#5C6470" font-size="12">encrypted tar.zst</text>
+    <rect x="634" y="58" width="150" height="72" rx="10" fill="#E8F1FE" stroke="#0D6EFD" stroke-width="2"/>
+    <text x="709" y="90" text-anchor="middle" font-weight="700">This console</text>
+    <text x="709" y="108" text-anchor="middle" fill="#5C6470" font-size="12">data/backups</text>
+    <rect x="814" y="58" width="122" height="72" rx="10" fill="#E8F1FE" stroke="#0D6EFD" stroke-width="2"/>
+    <text x="875" y="90" text-anchor="middle" font-weight="700">Restore</text>
+    <text x="875" y="108" text-anchor="middle" fill="#5C6470" font-size="12">dry-run first</text>
+  </g>
+  <g stroke="#0D6EFD" stroke-width="2" fill="none">
+    <path d="M174 94 H214"/>
+    <path d="M374 94 H414"/>
+    <path d="M594 94 H634"/>
+    <path d="M784 94 H814"/>
+  </g>
+  <text x="24" y="168" fill="#5C6470" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12">The passphrase lives in config/backup.conf, not in the archive. Copy it somewhere else. A dead disk cannot tell you the passphrase.</text>
+</svg>

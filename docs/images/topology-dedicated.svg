@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 300" role="img" aria-labelledby="title desc">
+  <title id="title">Dedicated console</title>
+  <desc id="desc">The GUI runs on its own node and reaches the CA, compilers, and OpenVoxDB with an agent certificate.</desc>
+  <rect width="860" height="300" fill="#F7F8FA"/>
+  <text x="24" y="32" fill="#08275C" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="18" font-weight="700">Topology 2 — dedicated console</text>
+  <g font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#08275C">
+    <rect x="24" y="56" width="250" height="210" rx="14" fill="#FFFFFF" stroke="#0D6EFD" stroke-width="2"/>
+    <text x="149" y="86" text-anchor="middle" fill="#0D6EFD" font-weight="700">Console node</text>
+    <text x="149" y="114" text-anchor="middle">OpenVox GUI :4567</text>
+    <text x="149" y="136" text-anchor="middle">Agent certificate</text>
+    <text x="149" y="158" text-anchor="middle">OpenBolt + bolt user</text>
+    <text x="149" y="180" text-anchor="middle">No puppetserver</text>
+    <text x="149" y="202" text-anchor="middle">Postgres openvox_gui</text>
+    <rect x="360" y="56" width="470" height="210" rx="14" fill="#FFFFFF" stroke="#0D6EFD" stroke-width="2"/>
+    <text x="595" y="86" text-anchor="middle" fill="#0D6EFD" font-weight="700">Rest of the environment</text>
+    <text x="595" y="120" text-anchor="middle">CA VIP :8140 — sign, revoke, clean</text>
+    <text x="595" y="148" text-anchor="middle">Compiler VIP :8140 — classes and catalogs</text>
+    <text x="595" y="176" text-anchor="middle">OpenVoxDB :8081 — nodes and reports</text>
+    <text x="595" y="204" text-anchor="middle">Compilers call the console ENC on :4567</text>
+    <text x="595" y="232" text-anchor="middle" fill="#5C6470" font-size="12">Set PUPPET_CA_HOST, PUPPET_SERVER_HOST, PUPPETDB_HOST</text>
+  </g>
+  <path d="M274 160 H360" stroke="#0D6EFD" stroke-width="2" fill="none"/>
+</svg>

@@ -1,289 +1,74 @@
-# Provisioning (VM builder)
+# Provisioning
 
-**Status:** alpha, 3.15.0 train. Port of the standalone
-[openvox-ovbuilder](https://github.com/cvquesty/openvox-ovbuilder) provisioner.
-VMware vCenter is the first provider; bare metal is planned
-([#173](https://github.com/cvquesty/openvox-gui/issues/173)).
-Port map, decisions and remaining work: [OVBUILDER_PLAN.md](OVBUILDER_PLAN.md).
+Infrastructure to Provisioning clones a VMware template, boots it, installs the agent, and signs the certificate only if the challenge matches.
 
-**Infrastructure → Provisioning** (`/provisioning`; the old `/vmbuilder`
-link redirects) creates a VMware VM from a vCenter template and joins it to
-this OpenVox estate:
+**Infrastructure → Provisioning** shipped in stable **3.15.0**. It is the VMware half of what used to be a separate tool. Bare metal is not in this release. The old `/vmbuilder` URL redirects here. The shell equivalent is `ovox vm`.
 
-1. You enter the hostname/FQDN, IP, netmask, gateway, DNS servers and size,
-   and optionally more NICs. DNS records and IP allocation stay in your IPAM;
-   the GUI only applies them.
-2. You pick placement from live vCenter inventory: datacenter, DRS cluster or
-   standalone ESXi host, resource pool, VM folder, datastore or Storage DRS
-   datastore cluster, a port group per NIC, and the template.
-3. The GUI clones the template as a VM **named after the FQDN** and powers it
-   on. The clone carries a cloud-init payload in `guestinfo.*` that sets the
-   hostname and the static addressing on first boot.
-4. On first boot the guest runs this console's `install.bash`, the same
-   one-liner the **Agent Install** page shows (`--server`, `--ca-server`,
-   `--pkg-repo-url`, `--version`), with `certname` pinned to the FQDN. The
-   agent submits its CSR. With **Sign this node's certificate request** on (the
-   default), the GUI signs it only after verifying the per-build challenge
-   (below). Otherwise sign it on the Certificate Authority page.
-5. After the node's first report reaches OpenVoxDB it appears in the Node
-   Classifier. If you chose an ENC environment and groups, the GUI applies them.
+You need **admin** or **operator** to build. Settings (the vCenter connection, guest defaults) are **admin** only. certops and viewer get a read-only notice, and the API returns 403.
 
-The **Builds** tab shows each build's steps and log. Builds that time out or
-stop at steps 3–5 end as `partial`: the VM exists and you finish by hand.
+## What a build does
 
-## Prerequisites
+1. You type the hostname, the address, the netmask or prefix, the gateway, and DNS. The GUI does not allocate the address. Your IPAM still does that. The VM name is the FQDN, and vCenter limits that name to 80 characters.
+2. You pick placement from live vCenter inventory: datacenter, cluster or host, resource pool, folder, datastore, a port group per NIC, and a template. The default template prefix is `ovbuilder-`.
+3. The console clones the template and powers it on. Cloud-init data in `guestinfo` sets the hostname and the addresses on first boot.
+4. First boot runs this console's `install.bash`, the same script as [Agent Install](INSTALLER.md), with the certname pinned to the FQDN.
+5. With **Sign this node's certificate request** on (the default), the GUI signs the CSR only after the per-build challenge matches. Otherwise the request waits on the Certificate Authority page.
+6. After the first report hits OpenVoxDB, optional ENC environment and groups are applied.
 
-- **Network routes (confirmed for this estate).** Every VLAN a new VM lands
-  on must reach, from first boot:
-  - this console on **4567/tcp** (`/packages`: `install.bash` and the package mirror);
-  - the compiler VIP and the CA on **8140/tcp** (CSR, catalogs).
-  The console itself reaches vCenter on 443.
-- **Templates** with VMware Tools (open-vm-tools) and cloud-init with the
-  VMware datasource. ovbuilder's Packer goldens (`ovbuilder-almalinux-10`,
-  `ovbuilder-ubuntu-24.04`) meet this, and `ovbuilder-` is the default
-  template name prefix.
-- **pyvmomi** in the GUI virtualenv. It is in `backend/requirements.txt`, so
-  `install.sh` / `update_local.sh` install it. The page reports when it is missing.
-- **One vCenter service account** (decision: shared account, password
-  encrypted in the GUI database). Typical privileges on the template, target
-  folder, resource pool / cluster, datastores and port groups:
-  - Virtual machine → Provisioning → Deploy template, Clone template
-  - Virtual machine → Inventory → Create from existing
-  - Virtual machine → Change configuration → CPU count, Memory, Advanced
-    configuration, Modify device settings, Add new disk / device, Extend virtual disk
-  - Virtual machine → Interaction → Power on
-  - Resource → Assign virtual machine to resource pool
-  - Datastore → Allocate space (on every member datastore for Storage DRS)
-  - Network → Assign network
+The Builds tab shows each step. A build that stops part way ends as `partial`: the VM exists, and you finish by hand.
 
-## Who can use it
+## Before the first build
 
-| Role | Access |
-|------|--------|
-| admin | Build, view builds, **Settings** tab (connections, guest defaults) |
-| operator | Build, view builds |
-| certops, viewer | No access (the route shows a read-only notice; the API returns 403) |
+- Every VLAN the new guest lands on must reach this console on **4567/tcp** (the install script and the mirror) and the compiler VIP and the CA on **8140/tcp**.
+- The console must reach vCenter on **443**.
+- Templates need VMware Tools (open-vm-tools) and cloud-init with the VMware datasource.
+- `pyvmomi` is in the GUI's Python requirements, so a normal install already has it. The page says so when it is missing.
+- One vCenter service account is shared. The password is encrypted in the database with `OPENVOX_GUI_SECRET_KEY`. It is never sent back to the browser. The account needs permission to clone the template, place the VM, change CPU, memory, and disks, power on, and assign the network and datastore.
 
-Every build, settings or connection change, CSR sign and CSR rejection writes
-an `AUDIT:` log line (`provisioning_build_submit`, `provisioning_settings_update`,
-`provisioning_connection_update`, `cert_sign` with `detail=provisioning job …`,
-`provisioning_csr_rejected`, `provisioning_classify`).
-
-## Settings (admin)
-
-### Provider connections
-
-A connection is one provider endpoint with an id (e.g. `default`, `site-b`).
-Today the only provider is **VMware vCenter**. Exactly one connection is the
-default; the build form preselects it and shows a picker only when there is
-more than one. Builds record the connection they used.
-
-| Field | Notes |
-|-------|-------|
-| Id, provider | Fixed after creation |
-| Host, port, username | `provision_connections` row |
-| Password | Write-only. Fernet-encrypted `cluster_secrets` row `provisioning_connection_password:<id>` (key from `OPENVOX_GUI_SECRET_KEY`). Never returned to the browser and never logged |
-| Verify TLS / CA bundle | Verification is on by default. Turn it off only for a lab vCenter with a self-signed certificate |
-| Template name prefix | Default `ovbuilder-`. Blank lists every template the account can see |
-| Default datacenter | Preselected on the form |
-
-Until a connection is saved, `/opt/openvox-gui/config/.env` can seed one
-with id `default`:
+You can seed a connection from `.env` before the first save. Prefer the Settings tab after that, so the password is the encrypted one:
 
 ```bash
 OPENVOX_GUI_VCENTER_HOST=vcenter.example.com
 OPENVOX_GUI_VCENTER_USER=svc-openvox@vsphere.local
-OPENVOX_GUI_VCENTER_PASSWORD=...        # prefer the Settings tab (encrypted)
+OPENVOX_GUI_VCENTER_PASSWORD=<placeholder>
 OPENVOX_GUI_VCENTER_VERIFY_SSL=true
-OPENVOX_GUI_VCENTER_CA_BUNDLE=/etc/pki/tls/certs/vcenter-ca.pem
 ```
 
-### Bootstrap profiles (admin)
+Verification is on by default. Turn it off only for a lab vCenter with a certificate you do not want to trust. `OPENVOX_GUI_PROVISIONING_FAKE=true` uses an in-memory provider for tests. Leave it false on a real console. The variable name is `PROVISIONING_FAKE`. An older name, `VMBUILDER_FAKE`, is not what the code reads.
 
-A bootstrap profile says where new agents point: compile server (compiler
-VIP), CA server, package mirror URL and agent major. The built-in
-**Agent Install defaults** profile always uses the Agent Install page's
-values. Add a profile when this console provisions nodes for another
-compiler VIP or mirror; the build form picks one per build (default: built in).
-Profiles are admin-only because they decide which servers a new node trusts.
-Stored in `provision_bootstrap_profiles`.
+## The challenge, and why auto-sign is picky
 
-### Placement presets (admin and operator)
+Auto-sign does not trust the certname alone.
 
-On the Build tab, **Save current choices as** stores the connection's
-placement, NIC networks, template, size and bootstrap profile under a name;
-**Preset** fills them back in. Identity (hostname, IPs) is never part of a
-preset, and every value is re-checked against live inventory when the build
-runs. Settings lists and deletes presets. Stored in `provision_presets`.
+1. The build generates a random token and puts it only in the guest payload, as a CSR challenge attribute.
+2. The job stores the hash of the token. The token is not logged, not returned by the API, and not shown in the cloud-init preview.
+3. When a CSR appears, the GUI signs it only if the name matches and the challenge hash matches. A missing or wrong challenge is rejected. The build ends `partial`.
+4. Console, compiler, CA, and OpenVoxDB names are never signed by this path.
+5. After the CSR is handled, the GUI clears the guest userdata in vCenter so the token is not left in the VM's advanced settings.
 
-### Guest defaults (all providers)
+## If the build sits on queued
 
-| Setting | Notes |
-|---------|-------|
-| Default guest domain | Lets operators type a short hostname |
-| OpenVox agent major | Blank = the installer default (newest major on the mirror) |
-| SSH authorized keys | Public keys for the image's default user. Password SSH stays off; root stays locked |
-| DNF groups | EL guests only, installed on first boot |
-| Guest HTTP proxy | Write-only, encrypted like the password (`provisioning_http_proxy`) |
-
-**Clustered consoles** share all of this through the shared Postgres
-`openvox_gui` database. Both consoles need the same `OPENVOX_GUI_SECRET_KEY`
-(already required for VIP sessions).
-
-## Certificate signing (per-build challenge)
-
-Auto-sign never trusts the certname alone:
-
-1. When the build starts, the GUI generates a random 192-bit token. It is
-   written into the guest payload only, as
-   `custom_attributes:challengePassword=<token>` on the `install.bash` line.
-   Puppet puts it in `csr_attributes.yaml` and the CSR's PKCS#9
-   challengePassword attribute. Attributes are not copied into the signed
-   certificate, so the token never becomes a trusted fact.
-2. The job row stores only `sha256(token)`. The token is not logged, not in
-   the job's API response, and not in the cloud-init preview (which shows a
-   placeholder).
-3. When a CSR for the certname appears, the GUI fetches it from the CA
-   (`GET /puppet-ca/v1/certificate_request/<certname>` on each CA member, then
-   the local cadir). It signs only if the CSR is well-formed, its CN is the
-   build's certname, and its challengePassword hashes to the stored value.
-   A missing, wrong, or unreadable challenge means **not signed**: the step is
-   `rejected` (or `failed` if the CSR could not be read), the build ends
-   `partial`, and `provisioning_csr_rejected` is audited.
-4. Estate server identities (console, compiler, CA, OpenVoxDB names) are never signed.
-5. Once the CSR has been handled, the GUI blanks `guestinfo.userdata` on the
-   VM so the token and proxy URL no longer sit in vCenter advanced settings.
-   `guestinfo.metadata` stays, so cloud-init does not treat the next boot as a
-   new instance. The token remains in the guest's root-only
-   `csr_attributes.yaml` and cloud-init cache; it is single-use and worthless
-   once that build has signed.
-
-## Clone details (VMware provider)
-
-The clone reproduces ovbuilder's Terraform module without Terraform:
-
-- `CloneVM_Task` into the chosen folder (default: datacenter root) and
-  resource pool (default: the cluster's or host's root pool). A standalone host
-  is pinned with `RelocateSpec.host`.
-- Storage DRS: `RecommendDatastores` then `ApplyStorageDrsRecommendation_Task`.
-- NICs: the template's NICs are moved, in order, to the chosen port groups
-  (standard, distributed or NSX opaque); extra NICs are added as vmxnet3.
-- The first disk grows to the requested size; it never shrinks below the template.
-- `extraConfig`: `disk.EnableUUID=TRUE`, `guestinfo.metadata`, `guestinfo.userdata`.
-- VM name = FQDN (vCenter limit 80 characters).
-- No vCenter guest customization spec is used. Like ovbuilder, cloud-init's
-  network renderer is disabled and a first-boot script edits the template's
-  existing NIC profiles (netplan on Ubuntu, nmcli on EL, `ip` as a fallback).
-  NICs are matched in PCI order. NIC 1 gets the gateway and DNS; extra NICs get
-  a static address without a gateway, or DHCP when no address is given.
-  `/var/log/openvox-gui-agent-bootstrap.log` on the guest has the agent step output.
-
-**Preview cloud-init** on the form renders the user-data without calling vCenter.
-
-## ISO installs (no template) and SSH bootstrap
-
-For an OS that has no golden template, pick **ISO install** in the placement
-card (ovbuilder's legacy ISO mode):
-
-1. Pick the ISO library datastore, the ISO, and the guest OS type. The VM disk
-   goes on a single datastore (Storage DRS is clone-only).
-2. The GUI creates an empty VM (pvscsi, thin disk of the requested size,
-   vmxnet3 NICs, a SATA CD-ROM with the ISO attached) named after the FQDN and
-   powers it on. Step **OS install (console)** waits up to 24 hours.
-3. Install the OS from the vCenter console. Give the machine a reachable
-   address (the requested static IP, or DHCP) and an SSH login with sudo
-   (or root).
-4. On the Builds tab press **Continue** with that login (password, or a
-   private key with passwordless sudo). The credentials are stored
-   Fernet-encrypted for this build only (`cluster_secrets`
-   `provisioning_job_ssh:<job>`), never logged or returned, and deleted as soon
-   as the SSH step ends (and again when the build finishes).
-5. The GUI disconnects the ISO (**Install media**, ovbuilder's
-   `disconnect_install_media`: releases the datastore lock, disk boot first),
-   then over SSH (**SSH bootstrap**): sets the hostname, runs the same
-   `install.bash` line with `certname` and the per-build CSR challenge, and
-   applies the static network detached (it may move the address the session
-   is using). Scripts are uploaded as root-only temp files and delete
-   themselves; only the last lines of output reach the build log. The SSH
-   host key is trust-on-first-use and its fingerprint is logged.
-6. Certificate verification/signing and the classifier handoff are the same
-   as for clones.
-
-Without **Install the OpenVox agent**, Continue needs no credentials; the GUI
-only disconnects the ISO. Extra service-account privileges: Virtual machine →
-Inventory → Create new; Configuration → Add new disk; Datastore → Browse
-datastore. SSH uses the console's OpenSSH client (`ssh`, already present for
-Bolt): passwords go through an `SSH_ASKPASS` helper reading a 0600 file and
-keys through a 0600 file in a private temp directory, so neither appears on
-a command line; the directory is removed after the step. (paramiko was not
-used: every published release carries an open advisory, PYSEC-2026-2858.)
-
-## Build queue and the provisioner service
-
-Submitting a build queues it. The **`openvox-gui-provisioner`** systemd
-service (installed and enabled by `install.sh`, `update_local.sh` and
-`deploy.sh`; same user and `.env` as `openvox-gui`) claims queued builds and
-runs them, so a GUI restart or deploy does not kill a build in progress.
+The default runner is `worker`, which means `openvox-gui-provisioner.service` does the work. The web process does not clone the VM itself. A queued build almost always means that unit is not running:
 
 ```bash
-sudo systemctl status openvox-gui-provisioner
-sudo journalctl -u openvox-gui-provisioner -f
+sudo systemctl enable --now openvox-gui-provisioner
+sudo journalctl -u openvox-gui-provisioner -n 80 --no-pager
 ```
 
-- The claim is an atomic `queued → running` update, so two clustered consoles
-  can each run a provisioner.
-- The page warns when no provisioner has sent a heartbeat in the last 90 s.
-- If the provisioner restarts, builds it was running on that host are marked
-  `interrupted`. A build with no progress for two hours also shows `interrupted`.
-- **Cancel** on the Builds tab: a queued build is cancelled at once; a running
-  build stops at its next checkpoint (`cancelling` → `cancelled`). A VM that was
-  already created is left in vCenter and the job says so.
+A connection error in that log is vCenter (host, user, or TLS), not a stuck queue. `OPENVOX_GUI_PROVISIONING_RUNNER=inline` builds inside the web process instead. Leave the default unless you have a reason.
 
-Limits (`/opt/openvox-gui/config/.env`):
+Caps, if you need them: `OPENVOX_GUI_PROVISIONING_MAX_PARALLEL` (default 2), `OPENVOX_GUI_PROVISIONING_MAX_ACTIVE_PER_USER` (3), and `OPENVOX_GUI_PROVISIONING_MAX_ACTIVE_TOTAL` (10).
 
-| Variable | Default | Meaning |
-|----------|---------|---------|
-| `OPENVOX_GUI_PROVISIONING_MAX_PARALLEL` | 2 | Builds one provisioner runs at once |
-| `OPENVOX_GUI_PROVISIONING_MAX_ACTIVE_PER_USER` | 3 | Queued + running builds per user (HTTP 429 above) |
-| `OPENVOX_GUI_PROVISIONING_MAX_ACTIVE_TOTAL` | 10 | Queued + running builds on the estate |
-| `OPENVOX_GUI_PROVISIONING_RUNNER` | `worker` | `inline` runs builds inside uvicorn (development only) |
+## From the shell
 
-## Machines (lifecycle)
+`ovox vm build` takes the same facts as the form. `--preview` prints the plan and does not create a VM. `--wait` exits 1 if the build fails. Bad input exits 2. Destroy requires `--confirm` with the certname, and it is admin.
 
-The **Machines** tab lists VMs this GUI built (from build jobs), with live
-power state and IP from the provider. VMs the GUI did not create are never
-listed or changed.
+```bash
+ovox vm connections
+ovox vm build web01.example.com --ip 192.0.2.50 --netmask 24 \
+  --gateway 192.0.2.1 --dns 192.0.2.10 --preset web --wait
+```
 
-| Action | Roles | Notes |
-|--------|-------|-------|
-| Power on / shut down guest / power off / reboot | admin, operator | Reboot falls back to a hard reset without VMware Tools (ovbuilder behaviour) |
-| Snapshot | admin, operator | Disk-only, not quiesced |
-| Destroy | admin | Type the certname to confirm. Powers off and deletes the VM, then (each optional, on by default) deactivates the node in OpenVoxDB, cleans its CA certificate, and removes its ENC node. Estate server identities are refused |
+`192.0.2.0/24` is the documentation address range. Use your own. The full flag list is in the [ovox reference](CLI.md#vm).
 
-Each cleanup step is reported separately and written to the build's log and
-the audit log (`provisioning_power`, `provisioning_snapshot`,
-`provisioning_destroy`). A VM already deleted in vCenter counts as gone and
-the cleanup still runs. Additional permissions on the service account:
-Virtual machine → Interaction → Power off / Reset, Snapshot management →
-Create snapshot, Inventory → Remove.
-
-## Limits in this release
-
-- CLI: `ovox vm …` (see `ovox/README.md`).
-- ISO installs need a person at the console; there is no unattended
-  kickstart/autoinstall injection yet.
-- Step timeouts: guest IP 15 min, CSR 30 min, first report 30 min.
-
-## Development and tests
-
-`OPENVOX_GUI_PROVISIONING_FAKE=true` serves a built-in fake vCenter (two
-datacenters, a cluster, a standalone host, Storage DRS, templates) and fake
-clones. The page shows a yellow banner in this mode. Never set it on a real console.
-
-Tests: `backend/tests/test_provisioning_service.py` (validation, cloud-init,
-CSR challenge, VMware provider, pipeline against the fake vCenter),
-`backend/tests/test_provisioning_api.py` (RBAC, connections, write-only
-secrets, inventory, builds, CSR accept/reject), `frontend/src/utils/provisioning.test.ts`.
-
-Deployment examples in this repo target the lab console only; this feature has
-not been run against a production vCenter.
+Clustered consoles share connections and presets through the shared `openvox_gui` database, which is another reason both consoles need the same secret key.

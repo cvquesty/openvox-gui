@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 340" role="img" aria-labelledby="ports-title ports-desc">
+  <title id="ports-title">Ports OpenVox GUI uses</title>
+  <desc id="ports-desc">Operators reach the console on 4567 or 443. The console reaches the CA and compilers on 8140, OpenVoxDB on 8081, Postgres on 5432, and agents over SSH on 22.</desc>
+  <rect width="960" height="340" fill="#F7F8FA"/>
+  <text x="24" y="34" fill="#08275C" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="18" font-weight="700">Who talks to which port</text>
+  <g font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#08275C">
+    <rect x="24" y="58" width="200" height="64" rx="10" fill="#E8F1FE" stroke="#0D6EFD" stroke-width="2"/>
+    <text x="124" y="86" text-anchor="middle" font-weight="700">Operators</text>
+    <text x="124" y="104" text-anchor="middle" fill="#5C6470" font-size="12">browser and ovox</text>
+    <rect x="360" y="58" width="240" height="84" rx="12" fill="#0D6EFD"/>
+    <text x="480" y="92" text-anchor="middle" fill="#FFFFFF" font-weight="700">OpenVox GUI</text>
+    <text x="480" y="114" text-anchor="middle" fill="#FFFFFF" font-size="12">4567, or 443 via a proxy</text>
+    <rect x="720" y="48" width="216" height="48" rx="8" fill="#FFFFFF" stroke="#0D6EFD" stroke-width="2"/>
+    <text x="828" y="77" text-anchor="middle" font-weight="700">CA :8140</text>
+    <rect x="720" y="108" width="216" height="48" rx="8" fill="#FFFFFF" stroke="#0D6EFD" stroke-width="2"/>
+    <text x="828" y="137" text-anchor="middle" font-weight="700">Compilers :8140</text>
+    <rect x="720" y="168" width="216" height="48" rx="8" fill="#FFFFFF" stroke="#0D6EFD" stroke-width="2"/>
+    <text x="828" y="197" text-anchor="middle" font-weight="700">OpenVoxDB :8081</text>
+    <rect x="720" y="228" width="216" height="48" rx="8" fill="#FFFFFF" stroke="#0D6EFD" stroke-width="2"/>
+    <text x="828" y="257" text-anchor="middle" font-weight="700">Postgres :5432</text>
+    <rect x="360" y="200" width="240" height="64" rx="10" fill="#E8F1FE" stroke="#0D6EFD" stroke-width="2"/>
+    <text x="480" y="228" text-anchor="middle" font-weight="700">Agents and compilers</text>
+    <text x="480" y="246" text-anchor="middle" fill="#5C6470" font-size="12">SSH :22 for OpenBolt</text>
+  </g>
+  <g stroke="#0D6EFD" stroke-width="2" fill="none">
+    <path d="M224 90 H360"/>
+    <path d="M600 90 H720"/>
+    <path d="M600 120 H660 V132 H720"/>
+    <path d="M600 120 H660 V192 H720"/>
+    <path d="M480 142 V200"/>
+    <path d="M600 240 H660 V252 H720"/>
+  </g>
+  <text x="24" y="312" fill="#5C6470" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12">Defaults. Change APP_PORT in the single config file and in the systemd unit together. vCenter, if you provision VMs, is 443 from the console.</text>
+</svg>

@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 340" role="img" aria-labelledby="title desc">
+  <title id="title">Clustered multi-datacenter install</title>
+  <desc id="desc">Two consoles share Postgres and a secret key. Agents use compiler and CA VIPs. Each site can have its own compilers and OpenVoxDB.</desc>
+  <rect width="920" height="340" fill="#F7F8FA"/>
+  <text x="24" y="32" fill="#08275C" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="18" font-weight="700">Topology 3 — clustered / multi-datacenter</text>
+  <g font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#08275C">
+    <rect x="24" y="56" width="420" height="120" rx="12" fill="#FFFFFF" stroke="#0D6EFD" stroke-width="2"/>
+    <text x="234" y="84" text-anchor="middle" fill="#0D6EFD" font-weight="700">Site A</text>
+    <text x="234" y="110" text-anchor="middle">Console A · compilers · OpenVoxDB</text>
+    <text x="234" y="132" text-anchor="middle">Operator VIP in front of the consoles</text>
+    <text x="234" y="154" text-anchor="middle" fill="#5C6470" font-size="12">Settings → Cluster, deployment mode clustered</text>
+    <rect x="476" y="56" width="420" height="120" rx="12" fill="#FFFFFF" stroke="#0D6EFD" stroke-width="2"/>
+    <text x="686" y="84" text-anchor="middle" fill="#0D6EFD" font-weight="700">Site B</text>
+    <text x="686" y="110" text-anchor="middle">Console B · compilers · OpenVoxDB</text>
+    <text x="686" y="132" text-anchor="middle">Same SECRET_KEY as site A</text>
+    <text x="686" y="154" text-anchor="middle" fill="#5C6470" font-size="12">Peer report merge when each site has a read VIP</text>
+    <rect x="180" y="210" width="560" height="96" rx="12" fill="#E8F1FE" stroke="#0D6EFD" stroke-width="2"/>
+    <text x="460" y="242" text-anchor="middle" font-weight="700">Shared PostgreSQL database openvox_gui</text>
+    <text x="460" y="266" text-anchor="middle">Not the puppetdb database. Optional Spock mesh of its own.</text>
+    <text x="460" y="288" text-anchor="middle" fill="#5C6470" font-size="12">CA VIP and compiler VIP stay on the OpenVox side, not on the consoles.</text>
+  </g>
+</svg>

@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 420" role="img" aria-labelledby="title desc">
+  <title id="title">OpenVox GUI architecture</title>
+  <desc id="desc">Browsers and the ovox CLI talk to one FastAPI service, which talks to OpenVox Server, the CA, OpenVoxDB, and Bolt.</desc>
+  <rect width="960" height="420" fill="#F7F8FA"/>
+  <text x="32" y="36" fill="#08275C" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="18" font-weight="700">OpenVox GUI architecture</text>
+  <g font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13" fill="#08275C">
+    <rect x="40" y="70" width="180" height="64" rx="10" fill="#E8F1FE" stroke="#0D6EFD" stroke-width="2"/>
+    <text x="130" y="98" text-anchor="middle" font-weight="700">Web browser</text>
+    <text x="130" y="116" text-anchor="middle" fill="#5C6470" font-size="12">React UI</text>
+    <rect x="40" y="160" width="180" height="64" rx="10" fill="#E8F1FE" stroke="#0D6EFD" stroke-width="2"/>
+    <text x="130" y="188" text-anchor="middle" font-weight="700">ovox CLI</text>
+    <text x="130" y="206" text-anchor="middle" fill="#5C6470" font-size="12">same HTTP API</text>
+    <rect x="340" y="100" width="240" height="100" rx="12" fill="#0D6EFD"/>
+    <text x="460" y="140" text-anchor="middle" fill="#FFFFFF" font-weight="700">OpenVox GUI</text>
+    <text x="460" y="160" text-anchor="middle" fill="#FFFFFF" font-size="12">FastAPI on port 4567</text>
+    <text x="460" y="178" text-anchor="middle" fill="#FFFFFF" font-size="12">app database</text>
+    <rect x="700" y="56" width="220" height="52" rx="10" fill="#FFFFFF" stroke="#0D6EFD" stroke-width="2"/>
+    <text x="810" y="86" text-anchor="middle" font-weight="700">OpenVox Server :8140</text>
+    <rect x="700" y="124" width="220" height="52" rx="10" fill="#FFFFFF" stroke="#0D6EFD" stroke-width="2"/>
+    <text x="810" y="154" text-anchor="middle" font-weight="700">Certificate authority :8140</text>
+    <rect x="700" y="192" width="220" height="52" rx="10" fill="#FFFFFF" stroke="#0D6EFD" stroke-width="2"/>
+    <text x="810" y="222" text-anchor="middle" font-weight="700">OpenVoxDB :8081</text>
+    <rect x="700" y="260" width="220" height="52" rx="10" fill="#FFFFFF" stroke="#0D6EFD" stroke-width="2"/>
+    <text x="810" y="290" text-anchor="middle" font-weight="700">OpenBolt over SSH</text>
+  </g>
+  <g stroke="#0D6EFD" stroke-width="2" fill="none">
+    <path d="M220 102 H340"/>
+    <path d="M220 192 H280 V150 H340"/>
+    <path d="M580 130 H700"/>
+    <path d="M580 150 H640 V150"/>
+    <path d="M640 150 V218 H700"/>
+    <path d="M640 150 V286 H700"/>
+  </g>
+  <text x="32" y="390" fill="#5C6470" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12">All-in-one: these boxes share one host. Dedicated and clustered consoles reach the right-hand services over the network.</text>
+</svg>

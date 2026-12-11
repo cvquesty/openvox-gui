@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 300" role="img" aria-labelledby="enc-title enc-desc">
+  <title id="enc-title">ENC deep merge</title>
+  <desc id="enc-desc">Classification merges four layers. Common, then environment, then group, then the node. Later layers override earlier ones.</desc>
+  <rect width="720" height="300" fill="#F7F8FA"/>
+  <text x="24" y="34" fill="#08275C" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="18" font-weight="700">Classification merges in this order</text>
+  <g font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14" fill="#08275C">
+    <rect x="48" y="58" width="400" height="44" rx="8" fill="#E8F1FE" stroke="#0D6EFD"/>
+    <text x="68" y="85" font-weight="700">1. Common</text>
+    <text x="190" y="85" fill="#5C6470">every node</text>
+    <rect x="72" y="114" width="400" height="44" rx="8" fill="#E8F1FE" stroke="#0D6EFD"/>
+    <text x="92" y="141" font-weight="700">2. Environment</text>
+    <text x="230" y="141" fill="#5C6470">production, and so on</text>
+    <rect x="96" y="170" width="400" height="44" rx="8" fill="#E8F1FE" stroke="#0D6EFD"/>
+    <text x="116" y="197" font-weight="700">3. Group</text>
+    <text x="210" y="197" fill="#5C6470">a role you defined</text>
+    <rect x="120" y="226" width="400" height="44" rx="8" fill="#0D6EFD"/>
+    <text x="140" y="253" fill="#FFFFFF" font-weight="700">4. Node</text>
+    <text x="230" y="253" fill="#FFFFFF">this one certname wins</text>
+  </g>
+  <text x="24" y="288" fill="#5C6470" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12">Later layers override earlier ones. The compiler asks the console; the console does not replace the compiler.</text>
+</svg>

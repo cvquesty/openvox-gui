@@ -37,6 +37,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - AGENTS.md "Credentials in Source": fake and "obvious fake" secret strings are forbidden, tests use
   runtime generation, empty files or mocks, and the scanner may never be silenced.
 
+### Documentation
+- **Operator documentation.** New index at `docs/README.md`, plus
+  configuration, script, `ovox`, and OpenBolt references. Installation
+  now walks all three topologies (all-in-one, dedicated console,
+  clustered) with diagrams. Stale 3.14 version claims, Casual/Formal
+  theme names, the removed Puppetfile Manager blurb, `ovox` commands
+  that were never implemented, the LDAP group-to-role story, the
+  maintenance flag path, and `install.sh --keep-data` were corrected.
+  The pages describe the tree on `main` (`VERSION`) and name **3.15.0**
+  as the latest stable tag.
+- **Follow-up corrections.** `install.sh` flags (`-c`, `-y`, `--uninstall`,
+  `--help` only), SQLite for one console versus Postgres when consoles
+  share a database, LDAP role fixes in User Manager, light/dark/robots
+  theme names, production upgrades from tag `v3.15.0` rather than `main`,
+  and backup text that named a never-tagged `3.15.0-a.1`.
+- **Synced with openvoxgui.org.** The operator markdown (install, upgrade,
+  configuration, scripts, ovox, OpenBolt, authentication, backup, features,
+  troubleshooting, security, and the new requirements and install pages)
+  now matches the public docs site in substance. Diagrams under
+  `docs/images/` are the site SVGs.
+- **Dev-train references.** Pages that said `main` is 3.15.1-dev.4 now say
+  3.15.1-dev.5, matching `VERSION`.
+
 ## [3.15.1-dev.4] - 2026-12-08
 
 ### Fixed

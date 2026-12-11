@@ -1,5 +1,7 @@
 # OpenVox ENC Bolt Inventory Plugin
 
+Operators: start with [docs/BOLT.md](../docs/BOLT.md). This file is the plugin layout and its parameters.
+
 A Bolt inventory plugin that dynamically reads targets and groups from the
 OpenVox GUI's Node Classifier database. This eliminates manual `inventory.yaml`
 maintenance — manage nodes and groups in the GUI, and Bolt picks them up live.
