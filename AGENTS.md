@@ -4,10 +4,10 @@
 - **Default branch is `main`** — staging branch has been removed
 - All development and releases go through `main`
 
-### 3.15.1-dev.4 on `main` (2026-12-08); latest stable tag **3.15.0**
+### 3.15.1-dev.5 on `main` (2026-12-09); latest stable tag **3.15.0**
 
 - **Latest stable tag:** **3.15.0** (`v3.15.0`, 2026-12-07). Previous stable: **3.14.2**.
-- **`main` right now:** **3.15.1-dev.4**. Daily work continues `3.15.1-dev.N` via `scripts/bump-version.sh next` (or `3.16.0-rc.N` for a new minor). PEP 440 only. Never put `gamma` in `VERSION`.
+- **`main` right now:** **3.15.1-dev.5**. Daily work continues `3.15.1-dev.N` via `scripts/bump-version.sh next` (or `3.16.0-rc.N` for a new minor). PEP 440 only. Never put `gamma` in `VERSION`.
 - **AIO first:** most installs are all-in-one on the OpenVox Server host (SQLite OK).
 - **Dedicated console and clustered are supported:** agent cert, remote CA (`OPENVOX_GUI_PUPPET_CA_HOST`), dual console + VIP sessions, shared Postgres `openvox_gui`. See [docs/STATUS.md](docs/STATUS.md) and [docs/README.md](docs/README.md).
 - Pre-release counter on every meaningful push via bump + CHANGELOG + tag + **push branch and tags** + **lab deploy** to `openvox.questy.org` (`10.0.100.225`).

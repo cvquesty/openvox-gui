@@ -65,7 +65,7 @@ cd openvox-gui
 sudo ./install.sh
 ```
 
-`main` is the development line **3.15.1-dev.4**. It moves every day. Production consoles should stay on the stable tag until you have read the [upgrade guide](../UPDATE.md).
+`main` is the development line **3.15.1-dev.5**. It moves every day. Production consoles should stay on the stable tag until you have read the [upgrade guide](../UPDATE.md).
 
 Stable 3.15.0 is the release operators notice for three things:
 

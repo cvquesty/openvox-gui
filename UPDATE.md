@@ -23,7 +23,7 @@ Same path as any other upgrade, plus two checks:
 
 ### Which git ref
 
-Production consoles should deploy a **tag**, not whatever `main` happens to be this morning. `main` is **3.15.1-dev.4**, the development line. Stable is **v3.15.0**.
+Production consoles should deploy a **tag**, not whatever `main` happens to be this morning. `main` is **3.15.1-dev.5**, the development line. Stable is **v3.15.0**.
 
 ```bash
 cd ~/openvox-gui

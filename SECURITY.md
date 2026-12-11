@@ -14,7 +14,7 @@ Run the latest stable, **[v3.15.0](https://github.com/cvquesty/openvox-gui/relea
 | 3.11 betas, 3.9 and older 3.x | Prefer 3.15.0 |
 | Anything before 3.0 | End of life |
 
-`main` (3.15.1-dev.4) is the development line. It is not a second stable.
+`main` (3.15.1-dev.5) is the development line. It is not a second stable.
 
 ## Reporting a vulnerability
 

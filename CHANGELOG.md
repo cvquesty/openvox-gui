@@ -57,6 +57,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   troubleshooting, security, and the new requirements and install pages)
   now matches the public docs site in substance. Diagrams under
   `docs/images/` are the site SVGs.
+- **Dev-train references.** Pages that said `main` is 3.15.1-dev.4 now say
+  3.15.1-dev.5, matching `VERSION`.
 
 ## [3.15.1-dev.4] - 2026-12-08
 
