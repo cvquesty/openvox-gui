@@ -17,7 +17,7 @@ alembic==1.20.1
 PyJWT[crypto]==2.15.1
 # Hashing is via bcrypt directly (passlib 1.7.4 is unmaintained and
 # breaks on bcrypt 5: missing __about__ + 72-byte ValueError).
-bcrypt==5.0.0
+bcrypt==5.1.0
 # 50.0.0: PYSEC-2026-3552/3553/3554 (PKCS#7 oracle, path-build DoS, nameConstraints wildcard)
 # 50.0.1: latest OpenSSL 4.0.2 wheels; no published advisories
 cryptography==50.0.2
