@@ -4,7 +4,7 @@
 
 **A web-based management interface for OpenVox**
 
-[![Version](https://img.shields.io/badge/version-3.15.1--dev.5-orange?style=for-the-badge)](https://github.com/cvquesty/openvox-gui/releases)
+[![Version](https://img.shields.io/badge/version-3.15.1--dev.6-orange?style=for-the-badge)](https://github.com/cvquesty/openvox-gui/releases)
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue?style=for-the-badge)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://python.org)
 [![React](https://img.shields.io/badge/react-19-61DAFB?style=for-the-badge&logo=react&logoColor=black)](https://react.dev)
@@ -244,7 +244,7 @@ sudo /opt/openvox-gui/venv/bin/python /opt/openvox-gui/scripts/manage_users.py l
 ## Current release
 
 **Latest stable tag:** **3.15.0** (`v3.15.0`). Previous stable: **3.14.2**.
-**`main` today:** **3.15.1-dev.5** (the badge above). That train adds the Bolt key picker and the health wait before backup and fleet-health jobs.
+**`main` today:** **3.15.1-dev.6** (the badge above). That train adds the Bolt key picker and the health wait before backup and fleet-health jobs.
 Full map: [docs/STATUS.md](docs/STATUS.md) · features: [docs/FEATURES.md](docs/FEATURES.md) · history: [CHANGELOG.md](CHANGELOG.md).
 
 ### 3.15.0 headlines

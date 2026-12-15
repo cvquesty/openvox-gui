@@ -11,6 +11,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.15.1-dev.6] - 2026-12-15
+
+### Changed
+- **Backend dependencies refreshed** (Dependabot #227, #229, #231, #232): fastapi 0.165.1 to 0.168.0,
+  bcrypt 5.0.0 to 5.1.0, uvicorn[standard] 0.54.0 to 0.56.0, and the `typer` floor in
+  `backend/requirements.txt` raised from 0.28.0 to 0.29.3.
+- **Frontend dependencies refreshed** (Dependabot #228, #230, #233, #234, #235): `@tabler/icons-react`
+  3.55.0 to 3.57.0, `@vitejs/plugin-react` 6.3.0 to 6.3.1, `@xyflow/react` 13.0.3 to 13.1.0,
+  `recharts` 3.11.0 to 3.11.3, and `@mantine/dropzone` 9.9.0 to 9.9.1.
+
+### Fixed
+- **Mantine packages now move together.** `@mantine/dropzone` 9.9.1 peer-pins the exact
+  `@mantine/core` 9.9.1, so Dependabot's single-package bump failed `npm ci` (ERESOLVE). `@mantine/core`,
+  `@mantine/hooks` and `@mantine/notifications` are raised to ^9.9.1 alongside it (#235).
+
+### Verification
+- Each PR head and the combined result passed the full backend pytest suite (484 passed, 1 skipped),
+  the ruff error-class gate, frontend typecheck, Vitest (139 tests) and the Vite production build.
+
 ## [3.15.1-dev.5] - 2026-12-09
 
 ### Security
