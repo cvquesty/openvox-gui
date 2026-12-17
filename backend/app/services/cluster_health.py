@@ -8,8 +8,11 @@ When deployment_mode is clustered, operators need more than a VIP ping:
 * CA HA: pcs / corosync / DRBD summary and which node is Promoted (primary)
 
 Probes use mTLS certs from settings (same as other GUI → Puppet paths).
-PCS is run locally when ``pcs`` is available (GUI on a CA node), otherwise
-via ``bolt command run`` against the first configured CA FQDN.
+PCS is run locally when ``pcs`` is available (GUI on a CA node), and via
+``bolt command run`` against one member of every other CA HA cluster (one
+cluster per DNS domain, next member on failure). CA member rows combine the
+HTTP probe with Pacemaker's view, so a healthy standby (nothing on :8140)
+reports ``standby`` instead of failed; see ``ca_member_state``.
 """
 from __future__ import annotations
 
@@ -25,6 +28,16 @@ from typing import Any, Dict, List, Optional
 import httpx
 
 from ..config import settings
+from ..routers.bolt_runtime import find_bolt, run_bolt_command
+from .ca_member_state import (
+    ACTIVE,
+    FAILED,
+    STANDBY,
+    active_nodes,
+    apply_ca_states,
+    ca_state_counts,
+    members_in_cluster,
+)
 from .ha_status_parse import (
     UNKNOWN,
     pacemaker_legacy_fields,
@@ -33,6 +46,8 @@ from .ha_status_parse import (
     parse_pacemaker_status,
     worst_level,
 )
+from .estate_inventory import cluster_cfg_for_probes, discover_serving_estate
+from .probe_errors import describe_probe_error
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +71,14 @@ def _ssl_context() -> ssl.SSLContext:
     except Exception as e:
         logger.debug("mTLS cert chain not loaded for cluster health: %s", e)
     return ctx
+
+
+def _describe(client: httpx.AsyncClient, url: str, exc: BaseException) -> str:
+    try:
+        port = httpx.URL(url).port
+    except Exception:
+        port = None
+    return describe_probe_error(exc, port=port, timeout=client.timeout)
 
 
 async def _get_json(
@@ -82,7 +105,8 @@ async def _get_json(
             "http_status": None,
             "ok": False,
             "body": None,
-            "error": str(e),
+            "error": _describe(client, url, e),
+            "error_raw": str(e) or type(e).__name__,
         }
 
 
@@ -106,7 +130,8 @@ async def _get_text(client: httpx.AsyncClient, url: str) -> Dict[str, Any]:
             "http_status": None,
             "body": "",
             "healthy": False,
-            "error": str(e),
+            "error": _describe(client, url, e),
+            "error_raw": str(e) or type(e).__name__,
         }
 
 
@@ -154,6 +179,7 @@ async def probe_compiler(client: httpx.AsyncClient, fqdn: str) -> Dict[str, Any]
             else [],
         },
         "error": simple.get("error") if not healthy else None,
+        "error_raw": simple.get("error_raw") if not healthy else None,
     }
 
 
@@ -201,6 +227,7 @@ async def probe_ca(client: httpx.AsyncClient, fqdn: str) -> Dict[str, Any]:
             "error": ca_cert.get("error"),
         },
         "error": simple.get("error") if not healthy else None,
+        "error_raw": simple.get("error_raw") if not healthy else None,
     }
 
 
@@ -249,6 +276,7 @@ async def probe_puppetdb(client: httpx.AsyncClient, fqdn: str) -> Dict[str, Any]
         "error": None
         if healthy
         else (simple.get("error") or nodes.get("error") or "unhealthy"),
+        "error_raw": None if healthy else (simple.get("error_raw") or nodes.get("error_raw")),
     }
 
 
@@ -355,14 +383,8 @@ async def _run_cmd(cmd: List[str], timeout: float = 20.0) -> Dict[str, Any]:
         }
 
 
-async def probe_ha_cluster(cfg: Dict[str, Any]) -> Dict[str, Any]:
-    """
-    Pacemaker/corosync/DRBD health.
-
-    Prefers local ``pcs status`` (GUI co-located on a CA node). Falls back to
-    bolt against the first configured CA FQDN.
-    """
-    result: Dict[str, Any] = {
+def _empty_ha(members: Optional[List[str]] = None, site: str = "") -> Dict[str, Any]:
+    return {
         "available": False,
         "method": None,
         "level": UNKNOWN,
@@ -370,100 +392,217 @@ async def probe_ha_cluster(cfg: Dict[str, Any]) -> Dict[str, Any]:
         "corosync": None,
         "drbd": None,
         "error": None,
+        "members": list(members or []),
+        "site": site,
+        "name": site or None,
+        "active_nodes": [],
+        "attempts": [],
     }
 
-    pcs_bin = shutil.which("pcs")
-    if pcs_bin:
-        pcs_run = await _run_cmd([pcs_bin, "status"], timeout=25.0)
-        result["method"] = "local_pcs"
-        pcs_text = pcs_run["stdout"] or pcs_run["stderr"]
-        result["pcs"] = _parse_pcs_status(pcs_text)
-        result["available"] = pcs_run["returncode"] == 0 or bool(result["pcs"]["parsed"])
-        if pcs_run["returncode"] != 0:
-            result["error"] = (pcs_run["stderr"] or pcs_run["stdout"] or "pcs status failed")[
-                :500
-            ]
 
-        cfgtool = shutil.which("corosync-cfgtool")
-        quorumtool = shutil.which("corosync-quorumtool")
-        cfg_run = await _run_cmd([cfgtool, "-s"], timeout=10.0) if cfgtool else None
-        q_run = await _run_cmd([quorumtool, "-s"], timeout=10.0) if quorumtool else None
-        result["corosync"] = _parse_corosync(
-            _cmd_text(cfg_run, "corosync-cfgtool"),
-            _cmd_text(q_run, "corosync-quorumtool"),
-        )
+def _site_of(fqdn: str) -> str:
+    """DNS domain of a CA member; each HA pair is assumed to share one."""
+    parts = (fqdn or "").lower().split(".", 1)
+    return parts[1] if len(parts) == 2 else ""
 
-        drbd = shutil.which("drbdadm")
-        if drbd:
-            drbd_run = await _run_cmd([drbd, "status"], timeout=15.0)
-            result["drbd"] = _parse_drbd(drbd_run["stdout"] or drbd_run["stderr"])
-            result["drbd"]["returncode"] = drbd_run["returncode"]
-        _ha_overall(result)
-        return result
 
-    # Remote via Bolt to first CA *member* (not VIP). Inventory is generated
-    # under /opt/openvox-gui/data from cluster_config FQDNs — never /etc
-    # inventory.yaml (often root-only; fleet targets come from PDB plugin there).
-    ca_nodes = list(cfg.get("ca_nodes") or [])
-    if not ca_nodes:
-        try:
-            from .estate_inventory import discover_serving_estate
-
-            ca_nodes = list(discover_serving_estate().get("ca_nodes") or [])
-        except Exception:
-            ca_nodes = []
-
-    if ca_nodes:
-        try:
-            from ..routers.bolt_runtime import find_bolt, run_bolt_command
-
-            if find_bolt():
-                target = ca_nodes[0]
-                bolt_run = await run_bolt_command(
-                    [
-                        "command",
-                        "run",
-                        _BOLT_HA_SCRIPT,
-                        "--targets",
-                        target,
-                        "--run-as",
-                        "root",
-                        "--format",
-                        "json",
-                    ],
-                    timeout=45,
-                )
-                result["method"] = f"bolt:{target}"
-                out = _bolt_stdout(bolt_run.get("stdout") or bolt_run.get("stderr") or "")
-                _apply_bolt_ha_output(result, out, target)
-                result["available"] = bolt_run.get("returncode") == 0 and bool(
-                    (result.get("pcs") or {}).get("parsed")
-                )
-                if not result["available"]:
-                    result["error"] = (
-                        bolt_run.get("stderr")
-                        or (result.get("pcs") or {}).get("error")
-                        or "bolt pcs status failed"
-                    )[:500]
-                return result
-        except Exception as e:
-            result["error"] = f"bolt HA probe failed: {e}"[:500]
-            # fall through to final message
-
-    result["error"] = (
-        result.get("error")
-        or (
-            "pcs not on this console and Bolt could not reach a CA member. "
-            "Configure ca_nodes in Settings → Cluster and ensure bolt SSH "
-            "(user bolt) works to those hosts. Static inventory.yaml is not used."
-        )
-    )
+def _finish_cluster(result: Dict[str, Any]) -> Dict[str, Any]:
+    pcs = result.get("pcs") or {}
+    result["active_nodes"] = active_nodes(pcs) if pcs.get("parsed") else []
+    result["name"] = pcs.get("cluster_name") or result.get("site") or None
     return result
 
 
-async def probe_cluster_members(cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """Backward-compatible flat list used by Services UI (summary rows)."""
-    full = await probe_cluster_full(cfg)
+async def _probe_ha_local(pcs_bin: str) -> Dict[str, Any]:
+    result = _empty_ha()
+    pcs_run = await _run_cmd([pcs_bin, "status"], timeout=25.0)
+    result["method"] = "local_pcs"
+    pcs_text = pcs_run["stdout"] or pcs_run["stderr"]
+    result["pcs"] = _parse_pcs_status(pcs_text)
+    result["available"] = pcs_run["returncode"] == 0 or bool(result["pcs"]["parsed"])
+    if pcs_run["returncode"] != 0:
+        result["error"] = (pcs_run["stderr"] or pcs_run["stdout"] or "pcs status failed")[:500]
+
+    cfgtool = shutil.which("corosync-cfgtool")
+    quorumtool = shutil.which("corosync-quorumtool")
+    cfg_run = await _run_cmd([cfgtool, "-s"], timeout=10.0) if cfgtool else None
+    q_run = await _run_cmd([quorumtool, "-s"], timeout=10.0) if quorumtool else None
+    result["corosync"] = _parse_corosync(
+        _cmd_text(cfg_run, "corosync-cfgtool"),
+        _cmd_text(q_run, "corosync-quorumtool"),
+    )
+
+    drbd = shutil.which("drbdadm")
+    if drbd:
+        drbd_run = await _run_cmd([drbd, "status"], timeout=15.0)
+        result["drbd"] = _parse_drbd(drbd_run["stdout"] or drbd_run["stderr"])
+        result["drbd"]["returncode"] = drbd_run["returncode"]
+    _ha_overall(result)
+    return result
+
+
+async def _probe_ha_bolt(target: str) -> Dict[str, Any]:
+    # Bolt targets the CA *member* (not VIP). Inventory is generated under
+    # /opt/openvox-gui/data from cluster_config FQDNs — never /etc inventory.yaml.
+    result = _empty_ha()
+    result["method"] = f"bolt:{target}"
+    try:
+        bolt_run = await run_bolt_command(
+            [
+                "command",
+                "run",
+                _BOLT_HA_SCRIPT,
+                "--targets",
+                target,
+                "--run-as",
+                "root",
+                "--format",
+                "json",
+            ],
+            timeout=45,
+        )
+    except Exception as e:
+        result["error"] = f"bolt HA probe failed: {e}"[:500]
+        return result
+    out = _bolt_stdout(bolt_run.get("stdout") or bolt_run.get("stderr") or "")
+    _apply_bolt_ha_output(result, out, target)
+    result["available"] = bolt_run.get("returncode") == 0 and bool(
+        (result.get("pcs") or {}).get("parsed")
+    )
+    if not result["available"]:
+        result["error"] = (
+            bolt_run.get("stderr")
+            or (result.get("pcs") or {}).get("error")
+            or "bolt pcs status failed"
+        )[:500]
+    return result
+
+
+async def _collect_site(site: str, members: List[str]) -> List[Dict[str, Any]]:
+    """HA clusters among one site's CA members.
+
+    Asks each member in turn until one returns parsed ``pcs status``; the
+    nodes that cluster reports are then covered. Members it does not list are
+    asked again (another cluster in the same domain).
+    """
+    clusters: List[Dict[str, Any]] = []
+    remaining = list(members)
+    tried: set = set()
+    attempts: List[Dict[str, Any]] = []
+    while remaining:
+        found = None
+        for target in remaining:
+            if target in tried:
+                continue
+            tried.add(target)
+            res = await _probe_ha_bolt(target)
+            if res["available"]:
+                found = res
+                break
+            attempts.append({"target": target, "error": res.get("error")})
+        if found is None:
+            failed = _empty_ha(remaining, site)
+            failed["attempts"] = attempts
+            tried_txt = "; ".join(
+                f"{a['target']}: {(a['error'] or 'no output').splitlines()[0][:160]}"
+                for a in attempts
+            )
+            failed["error"] = (
+                f"Could not collect Pacemaker status from any CA member"
+                f"{' in ' + site if site else ''}. {tried_txt}"
+            )[:1000]
+            clusters.append(_finish_cluster(failed))
+            break
+        target = found["method"].split(":", 1)[1]
+        covered = members_in_cluster(remaining, found["pcs"]) or [target]
+        if target not in covered:
+            covered.append(target)
+        found.update(members=covered, site=site, attempts=list(attempts))
+        clusters.append(_finish_cluster(found))
+        remaining = [m for m in remaining if m not in covered]
+    return clusters
+
+
+def _configured_ca_nodes(cfg: Dict[str, Any]) -> List[str]:
+    ca_nodes = list(cfg.get("ca_nodes") or [])
+    if ca_nodes:
+        return ca_nodes
+    try:
+        return list(discover_serving_estate().get("ca_nodes") or [])
+    except Exception:
+        return []
+
+
+async def probe_ha_clusters(
+    cfg: Dict[str, Any], ca_nodes: Optional[List[str]] = None
+) -> List[Dict[str, Any]]:
+    """
+    Pacemaker/corosync/DRBD health for every CA HA cluster.
+
+    Local ``pcs status`` covers the cluster this host belongs to (GUI on a CA
+    node). Remaining CA members are grouped by DNS domain (one HA pair per
+    site) and asked over Bolt, falling back to the next member of a site when
+    one cannot be reached. Each result lists the CA ``members`` it covers.
+    """
+    nodes = list(ca_nodes) if ca_nodes is not None else _configured_ca_nodes(cfg)
+    clusters: List[Dict[str, Any]] = []
+    remaining = list(nodes)
+
+    pcs_bin = shutil.which("pcs")
+    if pcs_bin:
+        local = await _probe_ha_local(pcs_bin)
+        covered = members_in_cluster(nodes, local.get("pcs"))
+        local["members"] = covered
+        local["site"] = _site_of(covered[0]) if covered else ""
+        clusters.append(_finish_cluster(local))
+        remaining = [m for m in nodes if m not in covered]
+
+    if not remaining:
+        return clusters or [_finish_cluster(_no_ha_source([]))]
+
+    try:
+        has_bolt = bool(find_bolt())
+    except Exception as e:
+        logger.debug("bolt lookup failed: %s", e)
+        has_bolt = False
+    if not has_bolt:
+        clusters.append(_finish_cluster(_no_ha_source(remaining)))
+        return clusters
+
+    sites: Dict[str, List[str]] = {}
+    for m in remaining:
+        sites.setdefault(_site_of(m), []).append(m)
+    per_site = await asyncio.gather(*(_collect_site(s, ms) for s, ms in sites.items()))
+    for found in per_site:
+        clusters.extend(found)
+    return clusters
+
+
+def _no_ha_source(members: List[str]) -> Dict[str, Any]:
+    out = _empty_ha(members)
+    out["error"] = (
+        "pcs not on this console and Bolt could not reach a CA member. "
+        "Configure ca_nodes in Settings → Cluster and ensure bolt SSH "
+        "(user bolt) works to those hosts. Static inventory.yaml is not used."
+    )
+    return out
+
+
+def primary_ha(clusters: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """The single ``ha`` block older consumers read: first collected cluster."""
+    for c in clusters:
+        if c.get("available"):
+            return c
+    return clusters[0] if clusters else _finish_cluster(_no_ha_source([]))
+
+
+async def probe_ha_cluster(cfg: Dict[str, Any]) -> Dict[str, Any]:
+    """Pacemaker/corosync/DRBD health of the first CA cluster (see :func:`probe_ha_clusters`)."""
+    return primary_ha(await probe_ha_clusters(cfg))
+
+
+def cluster_member_rows(full: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Flat member list for the Services table, derived from :func:`probe_cluster_full`."""
     rows: List[Dict[str, Any]] = []
     for m in full.get("compilers") or []:
         rows.append(
@@ -472,9 +611,11 @@ async def probe_cluster_members(cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
                 "role": "compiler",
                 "port": "8140",
                 "healthy": m.get("healthy"),
+                "state": "active" if m.get("healthy") else FAILED,
                 "body": (m.get("simple") or {}).get("body"),
                 "http_status": (m.get("simple") or {}).get("http_status"),
                 "error": m.get("error"),
+                "error_raw": m.get("error_raw"),
                 "detail": m.get("services"),
             }
         )
@@ -485,9 +626,11 @@ async def probe_cluster_members(cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
                 "role": "puppetdb",
                 "port": "8081",
                 "healthy": m.get("healthy"),
+                "state": "active" if m.get("healthy") else FAILED,
                 "body": (m.get("simple") or {}).get("body"),
                 "http_status": (m.get("simple") or {}).get("http_status"),
                 "error": m.get("error"),
+                "error_raw": m.get("error_raw"),
                 "version": m.get("version"),
                 "query_nodes": m.get("query_nodes"),
             }
@@ -499,13 +642,26 @@ async def probe_cluster_members(cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
                 "role": "ca",
                 "port": "8140",
                 "healthy": m.get("healthy"),
+                "probe_healthy": m.get("probe_healthy"),
+                "state": m.get("state") or ("active" if m.get("healthy") else FAILED),
+                "state_detail": m.get("state_detail"),
+                "ha_role": m.get("ha_role"),
+                "ha_cluster": m.get("ha_cluster"),
+                "pacemaker_state": m.get("pacemaker_state"),
+                "active_nodes": m.get("active_nodes") or [],
                 "body": (m.get("simple") or {}).get("body"),
                 "http_status": (m.get("simple") or {}).get("http_status"),
                 "error": m.get("error"),
+                "error_raw": m.get("error_raw"),
                 "detail": m.get("services"),
             }
         )
     return rows
+
+
+async def probe_cluster_members(cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Backward-compatible flat list used by Services UI (summary rows)."""
+    return cluster_member_rows(await probe_cluster_full(cfg))
 
 
 async def probe_gui_console(client: httpx.AsyncClient, fqdn: str) -> Dict[str, Any]:
@@ -525,7 +681,11 @@ async def probe_gui_console(client: httpx.AsyncClient, fqdn: str) -> Dict[str, A
                 "body": (r.text or "")[:200],
             }
         except Exception as e:
-            simple = {"healthy": False, "error": str(e)}
+            simple = {
+                "healthy": False,
+                "error": _describe(client, f"{base}/health", e),
+                "error_raw": str(e) or type(e).__name__,
+            }
             healthy = False
     return {
         "fqdn": fqdn,
@@ -534,6 +694,7 @@ async def probe_gui_console(client: httpx.AsyncClient, fqdn: str) -> Dict[str, A
         "healthy": healthy,
         "simple": simple,
         "error": simple.get("error") if not healthy else None,
+        "error_raw": simple.get("error_raw") if not healthy else None,
     }
 
 
@@ -558,8 +719,6 @@ async def probe_cluster_full(cfg: Dict[str, Any]) -> Dict[str, Any]:
 
     if not any([compilers, compiler_vips, pdb_nodes, ca_nodes]):
         try:
-            from .estate_inventory import cluster_cfg_for_probes
-
             expanded = cluster_cfg_for_probes()
             compilers = expanded.get("compilers") or compilers
             compiler_vips = expanded.get("compiler_vips") or compiler_vips
@@ -575,6 +734,8 @@ async def probe_cluster_full(cfg: Dict[str, Any]) -> Dict[str, Any]:
     verify = _ssl_context()
     timeout = httpx.Timeout(8.0, connect=4.0)
 
+    # Pacemaker collection (Bolt, up to 45s per member) runs alongside the HTTP probes.
+    ha_task = asyncio.ensure_future(probe_ha_clusters(cfg, ca_nodes or None))
     async with httpx.AsyncClient(
         verify=verify, timeout=timeout, trust_env=False
     ) as client:
@@ -617,13 +778,16 @@ async def probe_cluster_full(cfg: Dict[str, Any]) -> Dict[str, Any]:
                 out.append(rr)
         return out
 
-    ha = await probe_ha_cluster(cfg)
+    ha_clusters = await ha_task
+    ha = primary_ha(ha_clusters)
 
     c_list = list(c_res) if c_res else []
     cv_list = _tag(cv_res, "compiler-vip")
     p_list = list(p_res) if p_res else []
     pv_list = _tag(pv_res, "puppetdb-vip")
-    ca_list = list(ca_res) if ca_res else []
+    ca_list = apply_ca_states(list(ca_res) if ca_res else [], ha_clusters)
+    ca_counts = ca_state_counts(ca_list)
+    ha_levels = [c.get("level") for c in ha_clusters]
     cav_list = _tag(vip_res, "ca-vip")
     gui_list = _tag(gui_res, "console")
     guiv_list = _tag(guiv_res, "console-vip")
@@ -639,6 +803,7 @@ async def probe_cluster_full(cfg: Dict[str, Any]) -> Dict[str, Any]:
         "consoles": gui_list,
         "console_vips": guiv_list,
         "ha": ha,
+        "ha_clusters": ha_clusters,
         "inventory": {
             "compilers": compilers,
             "compiler_vips": compiler_vips,
@@ -659,12 +824,26 @@ async def probe_cluster_full(cfg: Dict[str, Any]) -> Dict[str, Any]:
             "puppetdb_vips_healthy": sum(1 for x in pv_list if x.get("healthy")),
             "puppetdb_vips_total": len(pdb_vips),
             "ca_healthy": sum(1 for x in ca_list if x.get("healthy")),
+            "ca_active": ca_counts[ACTIVE],
+            "ca_standby": ca_counts[STANDBY],
+            "ca_failed": ca_counts[FAILED],
             "ca_total": len(ca_nodes),
             "ca_vips_healthy": sum(1 for x in cav_list if x.get("healthy")),
             "ca_vips_total": len(ca_vips),
             "ha_primary": (ha.get("pcs") or {}).get("primary_node"),
             "ha_vip_node": (ha.get("pcs") or {}).get("vip_node"),
             "ha_available": ha.get("available"),
-            "ha_level": ha.get("level"),
+            "ha_level": worst_level(ha_levels) if ha_levels else UNKNOWN,
+            "ha_clusters": [
+                {
+                    "name": c.get("name"),
+                    "site": c.get("site"),
+                    "members": c.get("members") or [],
+                    "active_nodes": c.get("active_nodes") or [],
+                    "available": c.get("available"),
+                    "level": c.get("level"),
+                }
+                for c in ha_clusters
+            ],
         },
     }

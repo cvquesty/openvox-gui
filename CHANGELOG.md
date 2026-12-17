@@ -11,6 +11,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Healthy CA standbys no longer show as unhealthy.** Settings → Services → Cluster member health
+  marked the idle node of every Pacemaker CA pair "unhealthy — All connection attempts failed",
+  because each CA FQDN was probed on `:8140` with no Pacemaker context and `pcs status` was read
+  from the first CA node only (the second site's pair was never seen). The GUI now reads
+  Pacemaker/Corosync/DRBD for every CA pair (local `pcs`, else Bolt to one member per DNS domain,
+  falling back to the next member) and combines it with each member's probe: **Active**,
+  **Standby** (info, counted as OK in every summary and in `ovox infra health`), or **Failed**
+  (active node not answering, node OFFLINE/UNCLEAN, or no node running puppetserver).
+- **`/api/config/services` probed the estate twice** (`probe_cluster_members` then
+  `probe_cluster_full`, each running every HTTP probe and the Bolt HA call). It now probes once.
+  Pacemaker collection also runs alongside the HTTP probes instead of after them.
+
+### Changed
+- **Readable probe errors.** Raw httpx text is mapped to `Port 8140 closed (connection refused)`,
+  `No response within Ns (timeout, possible firewall)`, `Hostname did not resolve`,
+  `Host unreachable (no network route)` and `TLS/certificate error: …`; the raw text stays in
+  `error_raw` and behind a **Raw error** disclosure.
+- **Cluster member health pane** (`ClusterHealthPanel`): 16px status badges with icons and 16px
+  detail text (no dimmed xs text), summary `CA: 2 active, 2 standby, 0 failed` instead of
+  `ca 2/4`, a "puppetserver on …" badge per pair, and one Pacemaker / Corosync / DRBD pane per CA
+  pair. API: `cluster_health.ha_clusters`, CA rows gain `state`, `state_detail`, `probe_healthy`,
+  `ha_role`; summary gains `ca_active`, `ca_standby`, `ca_failed`. `ha` keeps the first pair for
+  older clients.
+
 ## [3.15.1-dev.6] - 2026-12-15
 
 ### Changed

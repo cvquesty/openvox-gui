@@ -128,9 +128,14 @@ def health(
             continue
 
         st_l = status.lower()
-        color = "green" if st_l in ("active", "running", "ok") else (
-            "yellow" if st_l in ("degraded", "unknown") else "red"
-        )
+        if st_l in ("active", "running", "ok"):
+            color = "green"
+        elif st_l == "standby":
+            color = "cyan"
+        elif st_l in ("degraded", "unknown"):
+            color = "yellow"
+        else:
+            color = "red"
         table.add_row(
             role,
             kind,
@@ -160,8 +165,7 @@ def health(
                 f"{summary.get('puppetdb_total', '?')}"
                 f" (+vip {summary.get('puppetdb_vips_healthy', '?')}/"
                 f"{summary.get('puppetdb_vips_total', '?')}) · "
-                f"ca {summary.get('ca_healthy', '?')}/"
-                f"{summary.get('ca_total', '?')}"
+                f"{_ca_summary(summary)}"
                 f" (+vip {summary.get('ca_vips_healthy', '?')}/"
                 f"{summary.get('ca_vips_total', '?')})[/dim]"
             )
@@ -185,6 +189,17 @@ def health(
         title="Next Steps",
         border_style="blue"
     ))
+
+
+def _ca_summary(summary: dict) -> str:
+    """``ca 2 active, 2 standby, 0 failed`` (older servers: ``ca healthy/total``)."""
+    if "ca_standby" in summary:
+        return (
+            f"ca {summary.get('ca_active', '?')} active, "
+            f"{summary.get('ca_standby', '?')} standby, "
+            f"{summary.get('ca_failed', '?')} failed"
+        )
+    return f"ca {summary.get('ca_healthy', '?')}/{summary.get('ca_total', '?')}"
 
 
 @app.command("recommend")

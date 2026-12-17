@@ -22,8 +22,7 @@ import { useAuth } from '../hooks/AuthContext';
 import { useAppTheme } from '../hooks/ThemeContext';
 import { StatusBadge } from '../components/StatusBadge';
 import { ConfirmModal } from '../components/ConfirmModal';
-import { HaClusterStatus, HaStateBadge } from '../components/HaClusterStatus';
-import { haLevelLabel, toHaLevel } from '../utils/haStatus';
+import { ClusterHealthPanel } from '../components/ClusterHealthPanel';
 import { ConfigSSLPage } from './ConfigSSL';
 import { BackupSettings } from './BackupSettings';
 
@@ -265,110 +264,6 @@ function ApplicationTab({ onSwitchToServices }: { onSwitchToServices: () => void
             })}
           </Table.Tbody>
         </Table>
-      </Card>
-    </Stack>
-  );
-}
-
-/* ────────────────────── Cluster health (FQDN APIs + HA) ────────────────────── */
-function ClusterHealthPanel({
-  members,
-  full,
-  onRefresh,
-}: {
-  members: any[];
-  full?: any;
-  onRefresh: () => void;
-}) {
-  const ha = full?.ha;
-  const summary = full?.summary || {};
-
-  return (
-    <Stack>
-      <Card withBorder shadow="sm" padding="md">
-        <Group justify="space-between" mb="sm">
-          <Text fw={700}>Cluster member health (per-FQDN service APIs)</Text>
-          <Button variant="subtle" size="xs" leftSection={<IconRefresh size={14} />} onClick={onRefresh}>
-            Refresh
-          </Button>
-        </Group>
-        <Text size="xs" c="dimmed" mb="sm">
-          Compilers: /status/v1/simple + /status/v1/services on :8140.
-          PuppetDB: simple + services + /pdb/meta/v1/version + sample /pdb/query/v4/nodes.
-          CA: simple + services + CA certificate endpoint. Probes use host FQDNs, not VIP.
-        </Text>
-        {summary && (
-          <Group gap="md" mb="sm">
-            <Badge variant="outline">
-              compilers {summary.compilers_healthy ?? '—'}/{summary.compilers_total ?? '—'}
-            </Badge>
-            <Badge variant="outline">
-              puppetdb {summary.puppetdb_healthy ?? '—'}/{summary.puppetdb_total ?? '—'}
-            </Badge>
-            <Badge variant="outline">
-              ca {summary.ca_healthy ?? '—'}/{summary.ca_total ?? '—'}
-            </Badge>
-            {summary.ha_primary && (
-              <Badge color="blue" variant="light">HA primary: {summary.ha_primary}</Badge>
-            )}
-            {summary.ha_vip_node && (
-              <Badge color="cyan" variant="light">VIP on: {summary.ha_vip_node}</Badge>
-            )}
-            {summary.ha_level && (
-              <HaStateBadge level={toHaLevel(summary.ha_level)} label={`HA: ${haLevelLabel(toHaLevel(summary.ha_level))}`} size="lg" />
-            )}
-          </Group>
-        )}
-        <Table striped highlightOnHover withTableBorder>
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>FQDN</Table.Th>
-              <Table.Th>Role</Table.Th>
-              <Table.Th>Port</Table.Th>
-              <Table.Th>Status</Table.Th>
-              <Table.Th>Detail</Table.Th>
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {(members || []).length === 0 ? (
-              <Table.Tr>
-                <Table.Td colSpan={5}>
-                  <Text c="dimmed" size="sm">No members configured — add FQDNs under Settings → Cluster.</Text>
-                </Table.Td>
-              </Table.Tr>
-            ) : (
-              members.map((m: any) => (
-                <Table.Tr key={`${m.role}-${m.fqdn}`}>
-                  <Table.Td><Code>{m.fqdn}</Code></Table.Td>
-                  <Table.Td>{m.role}</Table.Td>
-                  <Table.Td>{m.port}</Table.Td>
-                  <Table.Td>
-                    <Badge color={m.healthy ? 'green' : 'red'} variant="light">
-                      {m.healthy ? 'healthy' : 'unhealthy'}
-                    </Badge>
-                  </Table.Td>
-                  <Table.Td>
-                    <Text size="xs" c="dimmed">
-                      {m.version ? `v${m.version} · ` : ''}
-                      {m.error || m.body || (m.http_status != null ? `HTTP ${m.http_status}` : '—')}
-                      {m.query_nodes && !m.query_nodes.ok ? ` · query: ${m.query_nodes.error || 'fail'}` : ''}
-                    </Text>
-                  </Table.Td>
-                </Table.Tr>
-              ))
-            )}
-          </Table.Tbody>
-        </Table>
-      </Card>
-
-      <Card withBorder shadow="sm" padding="lg">
-        <Group justify="space-between" mb="md">
-          <Title order={3}>Pacemaker / Corosync / DRBD (CA HA)</Title>
-          <Button variant="light" size="sm" leftSection={<IconRefresh size={16} />} onClick={onRefresh}>
-            Refresh
-          </Button>
-        </Group>
-        <HaClusterStatus ha={ha} />
       </Card>
     </Stack>
   );
