@@ -87,6 +87,28 @@ Do **not** point `OPENVOX_GUI_PUPPETDB_HOST` at `ovdb1.*` except as a
 temporary read while you repair Spock. Putting it back on
 `ovdb.example.com` is the clustered end state.
 
+## CA HA pairs (Settings → Services, `ovox infra health`)
+
+Pacemaker runs puppetserver only on the promoted CA node of each pair, so
+the standby has nothing on `:8140`. The GUI reads `pcs status` for every CA
+pair: locally when the GUI runs on a CA node, otherwise over Bolt to one
+member per DNS domain (one pair per site), trying the next member when the
+first cannot be reached. Each CA member then shows one of:
+
+| State | Meaning |
+|-------|---------|
+| **Active** | puppetserver answers on `:8140` |
+| **Standby** (blue, counted as OK) | online in Pacemaker, puppetserver runs on the other node |
+| **Failed** (red) | active node not answering, node OFFLINE/UNCLEAN in Pacemaker, or no node in the pair runs puppetserver |
+
+Without Pacemaker status for a member's pair (no Bolt, or no member
+answered), a closed `:8140` stays **Failed** and the detail says the GUI
+cannot tell whether it is a standby. Probe errors read as sentences
+(`Port 8140 closed (connection refused)`, `No response within 4s (timeout,
+possible firewall)`, `Hostname did not resolve`, `TLS/certificate error: …`);
+the raw text is under **Raw error**. `ovox infra health` prints
+`ca 2 active, 2 standby, 0 failed` and one `ha` row per pair.
+
 ## What “healthy” looks like
 
 - `estate-health-check.sh` **PASS** on **both** consoles
