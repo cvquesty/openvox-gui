@@ -113,13 +113,18 @@ async def infra_health(_user: str = Depends(_AUTH)):
                 )
             err = m.get("error") or ""
             label = "VIP" if kind == "vip" else "node"
+            status = "active" if healthy else "failed"
+            detail = body or err or label
+            if m.get("state"):
+                status = m["state"]
+                detail = m.get("state_detail") or detail
             _add_row(
                 component=f"{role}:{fqdn}",
                 role=role,
                 host=fqdn,
-                status="active" if healthy else "failed",
-                source="http",
-                detail=(body or err or label)[:200],
+                status=status,
+                source="http+pcs" if m.get("ha_known") else "http",
+                detail=detail[:200],
                 healthy=healthy,
                 kind=kind,
             )
@@ -151,16 +156,25 @@ async def infra_health(_user: str = Depends(_AUTH)):
                 kind="local",
             )
 
-    ha = ch.get("ha") or {}
-    pcs = ha.get("pcs") if isinstance(ha, dict) else {}
-    if isinstance(pcs, dict) and (pcs.get("primary_node") or pcs.get("vip_node")):
+    ha_clusters = ch.get("ha_clusters")
+    if not isinstance(ha_clusters, list):
+        ha_clusters = [ch["ha"]] if isinstance(ch.get("ha"), dict) else []
+    for ha in ha_clusters:
+        pcs = ha.get("pcs") if isinstance(ha, dict) else None
+        if not isinstance(pcs, dict) or not (pcs.get("primary_node") or pcs.get("vip_node")):
+            continue
+        name = ha.get("name") or pcs.get("cluster_name") or ""
         _add_row(
-            component="ca-ha",
+            component=f"ca-ha:{name}" if name else "ca-ha",
             role="ha",
             host=pcs.get("vip_node") or pcs.get("primary_node") or "",
             status="active" if ha.get("available") else "degraded",
             source="pcs",
-            detail=f"primary={pcs.get('primary_node')} vip_node={pcs.get('vip_node')}",
+            detail=(
+                f"cluster={name or '?'} primary={pcs.get('primary_node')} "
+                f"vip_node={pcs.get('vip_node')} "
+                f"puppetserver_on={','.join(ha.get('active_nodes') or []) or 'none'}"
+            ),
             healthy=bool(ha.get("available")),
             kind="ha",
         )

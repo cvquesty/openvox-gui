@@ -368,10 +368,11 @@ async def get_services_status():
     }
     if is_clustered():
         try:
-            from ..services.cluster_health import probe_cluster_members, probe_cluster_full
+            from ..services.cluster_health import cluster_member_rows, probe_cluster_full
 
-            payload["cluster_members"] = await probe_cluster_members(cfg)
-            payload["cluster_health"] = await probe_cluster_full(cfg)
+            full = await probe_cluster_full(cfg)
+            payload["cluster_members"] = cluster_member_rows(full)
+            payload["cluster_health"] = full
         except Exception as e:
             logger.exception("cluster health probe failed")
             errors.append(f"cluster: {e}")
