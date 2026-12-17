@@ -20,6 +20,9 @@ import {
 
 const mono = { fontFamily: 'var(--mantine-font-family-monospace)' };
 
+const ROLE_LABELS: Record<string, string> = { ca: 'CA', compiler: 'Compiler', puppetdb: 'OpenVoxDB' };
+const roleLabel = (role: string) => ROLE_LABELS[role] ?? role;
+
 function stateIcon(state: MemberState): ReactNode {
   switch (state) {
     case 'active': return <IconCircleCheck size={18} aria-hidden />;
@@ -133,7 +136,7 @@ export function ClusterHealthPanel({
                 <Table.Th>FQDN</Table.Th>
                 <Table.Th>Role</Table.Th>
                 <Table.Th>Port</Table.Th>
-                <Table.Th>Status</Table.Th>
+                <Table.Th style={{ minWidth: 160 }}>Status</Table.Th>
                 <Table.Th>Detail</Table.Th>
               </Table.Tr>
             </Table.Thead>
@@ -150,9 +153,9 @@ export function ClusterHealthPanel({
                   return (
                     <Table.Tr key={`${m.role}-${m.fqdn}`} data-state={state}>
                       <Table.Td style={mono}>{m.fqdn}</Table.Td>
-                      <Table.Td>{m.role === 'ca' ? 'CA' : m.role}</Table.Td>
+                      <Table.Td>{roleLabel(m.role)}</Table.Td>
                       <Table.Td>{m.port}</Table.Td>
-                      <Table.Td><MemberStateBadge state={state} role={m.role} /></Table.Td>
+                      <Table.Td style={{ minWidth: 160, whiteSpace: 'nowrap' }}><MemberStateBadge state={state} role={m.role} /></Table.Td>
                       <Table.Td><MemberDetail m={m} /></Table.Td>
                     </Table.Tr>
                   );
