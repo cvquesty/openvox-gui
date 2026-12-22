@@ -5,4 +5,4 @@ pytest>=9.2.0,<10
 pytest-asyncio>=1.5.0,<2
 pytest-cov>=7.1.0,<8
 ruff>=0.17.8,<1
-httpx>=0.28
+httpx>=0.29.0
