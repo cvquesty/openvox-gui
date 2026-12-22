@@ -1,7 +1,7 @@
 fastapi==0.168.0
 starlette==1.10.0
 uvicorn[standard]==0.56.0
-httpx==0.28.1
+httpx==0.29.0
 pydantic==2.14.4
 # pydantic-settings==2.16.1 (Dependabot #67). 2.14.2 was GHSA-4xgf-cpjx-pc3j.
 # Supply chain: use pip install --require-hashes in production; hashes not pinned here for dev flexibility.
