@@ -82,7 +82,7 @@ ovox logout
 | `whoami` | none | 1 if there is no token |
 | `status` | none | 1 on API failure |
 
-`login` stores the token. Scripts should use `OPENVOX_TOKEN` or `--token` instead of a password on the command line.
+`login` stores the token. Scripts should pass a token using `OPENVOX_TOKEN` instead of a password on the command line, or pass the CLI token option (`--token`).
 
 ## nodes
 
