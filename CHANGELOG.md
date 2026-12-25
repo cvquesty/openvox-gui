@@ -70,7 +70,7 @@ next stable after **3.15.0**. Per-increment detail stays in the entries below.
 
 ### Documentation
 - **CLI token note.** `docs/CLI.md` now says scripts should pass a token using
-  `OPENVOX_`--token`EN` instead of a password on the command line, or pass the CLI token
+  `OPENVOX_TOKEN` instead of a password on the command line, or pass the CLI token
   option (`--token`), matching the openvoxgui.org wording.
 
 ## [3.15.1-dev.6] - 2026-12-15
