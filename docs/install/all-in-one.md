@@ -28,7 +28,7 @@ TLS, for this shape: the GUI speaks HTTP on 4567 out of the box. Browsers will w
 On the OpenVox Server:
 
 ```bash
-git clone --branch v3.15.0 --depth 1 https://github.com/cvquesty/openvox-gui.git
+git clone --branch v3.15.1 --depth 1 https://github.com/cvquesty/openvox-gui.git
 cd openvox-gui
 sudo ./install.sh
 ```
@@ -84,7 +84,7 @@ curl -fsS http://127.0.0.1:4567/health
 ovox --version
 ```
 
-`/health` returns `{"status":"ok","version":"..."}`. The version should be **3.15.0** if you cloned that tag. `/ready` also checks the database. The longer checklist is [verify](verify.md).
+`/health` returns `{"status":"ok","version":"..."}`. The version should be **3.15.1** if you cloned that tag. `/ready` also checks the database. The longer checklist is [verify](verify.md).
 
 ## What to do next
 

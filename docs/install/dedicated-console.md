@@ -70,7 +70,7 @@ The certificate a browser trusts is a separate choice: a proxy certificate on 44
 Clone the stable tag on the console, then use an answer file. Interactive defaults will aim the GUI at itself.
 
 ```bash
-git clone --branch v3.15.0 --depth 1 https://github.com/cvquesty/openvox-gui.git
+git clone --branch v3.15.1 --depth 1 https://github.com/cvquesty/openvox-gui.git
 cd openvox-gui
 cp install.conf.example install.conf
 ```

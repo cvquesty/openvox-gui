@@ -1,9 +1,9 @@
 # OpenVox GUI — where we are
 
-**As of:** 2026-12-09
+**As of:** 2026-12-25
 **Branch:** `main`
-**VERSION file:** **3.15.1-dev.6**
-**Latest stable tag:** **3.15.0** (`v3.15.0`, 2026-12-07)
+**VERSION file:** **3.15.1**
+**Latest stable tag:** **3.15.1** (`v3.15.1`, 2026-12-25)
 
 This page is the short operator map. The announcement voice lives in [releases/](releases/). The day-by-day list lives in [CHANGELOG.md](../CHANGELOG.md). The documentation map is [docs/README.md](README.md).
 
@@ -21,8 +21,8 @@ All-in-one is still the default `install.sh` path. The other two are supported. 
 
 | Line | What it is |
 | --- | --- |
-| **3.15.1-dev.6** | What `main` is shipping day to day. Bolt key selection, a health wait before backup and fleet-health, fleet-health over HTTPS. |
-| **3.15.0** | Latest stable tag. Backup and restore, VMware provisioning, readable Pacemaker / Corosync / DRBD status, secret-key refusal. |
+| **3.15.1** | Latest stable, what `main` is at now. Bolt key selection, a health wait before backup and fleet-health, fleet-health over HTTPS. |
+| **3.15.0** | Previous stable tag. Backup and restore, VMware provisioning, readable Pacemaker / Corosync / DRBD status, secret-key refusal. |
 | **3.14.2** | Previous stable. Agent install uses the CA VIP, Bolt plugin on a fresh install, Python 3.11 floor. |
 | **3.12.0** | First clustered-console stable. |
 | **3.10.6** | Earlier all-in-one performance stable. |

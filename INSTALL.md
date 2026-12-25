@@ -48,10 +48,10 @@ Every topology uses the same surrounding pages:
 
 ## Get the code
 
-Install the stable tag. `main` is 3.15.1-dev.6, which is the development line.
+Install the stable tag. `main` is 3.15.1, the latest stable.
 
 ```bash
-git clone --branch v3.15.0 --depth 1 https://github.com/cvquesty/openvox-gui.git
+git clone --branch v3.15.1 --depth 1 https://github.com/cvquesty/openvox-gui.git
 cd openvox-gui
 ```
 

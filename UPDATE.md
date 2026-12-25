@@ -23,12 +23,12 @@ Same path as any other upgrade, plus two checks:
 
 ### Which git ref
 
-Production consoles should deploy a **tag**, not whatever `main` happens to be this morning. `main` is **3.15.1-dev.6**, the development line. Stable is **v3.15.0**.
+Production consoles should deploy a **tag**, not whatever `main` happens to be this morning. `main` is **3.15.1**, the latest stable. Stable is **v3.15.1**.
 
 ```bash
 cd ~/openvox-gui
 git fetch --tags origin
-git checkout v3.15.0
+git checkout v3.15.1
 sudo ./scripts/update_local.sh
 ```
 

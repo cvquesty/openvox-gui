@@ -4,17 +4,17 @@ Which versions get fixes, how to report a vulnerability, and the habits that kee
 
 ## Supported versions
 
-Run the latest stable, **[v3.15.0](https://github.com/cvquesty/openvox-gui/releases/tag/v3.15.0)**. The table below matches the project's security policy as reviewed for this release.
+Run the latest stable, **[v3.15.1](https://github.com/cvquesty/openvox-gui/releases/tag/v3.15.1)**. The table below matches the project's security policy as reviewed for this release.
 
 | Version | Support |
 | --- | --- |
-| **3.15.x** stable (3.15.0) | Supported. All-in-one, dedicated console, and clustered |
-| **3.14.x** stable (3.14.2) | Supported. Upgrade to 3.15.0 when you can |
-| **3.12.x** and **3.10.x** | Upgrade to 3.15.0 when you can |
-| 3.11 betas, 3.9 and older 3.x | Prefer 3.15.0 |
+| **3.15.x** stable (3.15.1) | Supported. All-in-one, dedicated console, and clustered |
+| **3.14.x** stable (3.14.2) | Supported. Upgrade to 3.15.1 when you can |
+| **3.12.x** and **3.10.x** | Upgrade to 3.15.1 when you can |
+| 3.11 betas, 3.9 and older 3.x | Prefer 3.15.1 |
 | Anything before 3.0 | End of life |
 
-`main` (3.15.1-dev.6) is the development line. It is not a second stable.
+`main` (3.15.1) is the latest stable. It is not a second stable.
 
 ## Reporting a vulnerability
 
@@ -39,7 +39,7 @@ Every push to `main` runs the CI workflow: Python tests, lint, the frontend type
 - Keep a local admin account even when LDAP is on.
 - Do not run `AUTH_BACKEND=none` where anyone else can connect. The process refuses that unless debug is on and the bind is not a wildcard.
 - Leave the deploy webhook secret empty until you intend to use the webhook. Empty means HTTP 503.
-- Upgrade from a reviewed tag. `sudo ./scripts/update_local.sh` after `git checkout v3.15.0` is the path. Read the notes first.
+- Upgrade from a reviewed tag. `sudo ./scripts/update_local.sh` after `git checkout v3.15.1` is the path. Read the notes first.
 - The backup passphrase in `config/backup.conf` is not in the archive. Store a copy off the box.
 
 ## Service user

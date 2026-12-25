@@ -11,6 +11,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.15.1] - 2026-12-25 (stable)
+
+Stable promotion of the **3.15.1** train on `main`: `3.15.1-dev.1`–`dev.6`,
+and the fixes and dependency updates that landed after dev.6. This is the
+next stable after **3.15.0**. Per-increment detail stays in the entries below.
+
+### Highlights
+- **CA standby health.** Settings → Services → Cluster member health reports the
+  idle node of a Pacemaker CA pair as **Standby** instead of unhealthy, and the
+  cluster member status badges no longer truncate (#237).
+- **Backup and fleet-health start-up.** The nightly backup and weekly fleet-health
+  units wait for the GUI to answer before they run, including over TLS, and
+  `scripts/wait_for_gui.py` is installed by the deploy scripts (#221, #222, #223).
+- **Fleet-health snapshot route.** `/api/reports/fleet-health-snapshot` is registered
+  before the `/api/reports/{report_hash}` catch-all (#224).
+- **Secret scanning.** Scanner suppression comments and secret-shaped test strings
+  are removed, and `scripts/check-secret-suppressions.sh` guards against them (#226).
+- **Operator documentation.** The operator docs were overhauled for 3.15 (#225).
+- **Dependencies.** Dependabot updates, including `es-toolkit` 1.54.0 (#248,
+  CVE-2026-144776) and `postcss-selector-parser` 7.2.1 (#247, CVE-2026-144684).
+
 ### Fixed
 - **Healthy CA standbys no longer show as unhealthy.** Settings → Services → Cluster member health
   marked the idle node of every Pacemaker CA pair "unhealthy — All connection attempts failed",
@@ -35,6 +56,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   pair. API: `cluster_health.ha_clusters`, CA rows gain `state`, `state_detail`, `probe_healthy`,
   `ha_role`; summary gains `ca_active`, `ca_standby`, `ca_failed`. `ha` keeps the first pair for
   older clients.
+
+### Dependencies
+- **After 3.15.0, before dev.6** (#212–#220): `@mantine/notifications` and
+  `@mantine/dropzone` 9.8.2 to 9.9.0, `@xyflow/react` 13.0.2 to 13.0.3,
+  `@tabler/icons-react` 3.52.0 to 3.55.0, vite 8.3.6 to 8.4.1, fastapi 0.165.0 to
+  0.165.1, pydantic 2.14.3 to 2.14.4, zstandard 0.23.0 to 0.26.0, and the ruff requirement.
+- **After dev.6** (#238–#248): sqlalchemy 2.1.9 to 2.1.10, python-multipart 0.0.32 to
+  0.0.37, httpx 0.28.1 to 0.29.0, vite 8.4.1 to 8.4.4, postcss 8.5.34 to 8.5.35,
+  typescript 7.0.2 to 7.1.2, vitest 5.1.0 to 5.1.2, jsdom 31.0.1 to 31.3.0, the ruff
+  requirement, `es-toolkit` 1.52.0 to 1.54.0 (#248), and `postcss-selector-parser`
+  7.1.6 to 7.2.1 (#247).
+
+### Documentation
+- **CLI token note.** `docs/CLI.md` now says scripts should pass a token using
+  `OPENVOX_`--token`EN` instead of a password on the command line, or pass the CLI token
+  option (`--token`), matching the openvoxgui.org wording.
 
 ## [3.15.1-dev.6] - 2026-12-15
 

@@ -57,15 +57,15 @@ A laptop with no agent certificate is not a supported console. The GUI has to pr
 
 ## What you are installing
 
-The current stable release is **3.15.0**, tagged on 7 December 2026. Install that tag unless you mean to track development.
+The current stable release is **3.15.1**, tagged on 25 December 2026. Install that tag unless you mean to track development.
 
 ```bash
-git clone --branch v3.15.0 --depth 1 https://github.com/cvquesty/openvox-gui.git
+git clone --branch v3.15.1 --depth 1 https://github.com/cvquesty/openvox-gui.git
 cd openvox-gui
 sudo ./install.sh
 ```
 
-`main` is the development line **3.15.1-dev.6**. It moves every day. Production consoles should stay on the stable tag until you have read the [upgrade guide](../UPDATE.md).
+`main` is **3.15.1**, the latest stable. It moves every day. Production consoles should stay on the stable tag until you have read the [upgrade guide](../UPDATE.md).
 
 Stable 3.15.0 is the release operators notice for three things:
 
