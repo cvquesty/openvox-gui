@@ -14,7 +14,7 @@
   },
   "dependencies": {
     "@mantine/core": "^9.9.1",
-    "@mantine/dropzone": "^9.9.1",
+    "@mantine/dropzone": "^9.9.2",
     "@mantine/hooks": "^9.9.1",
     "@mantine/notifications": "^9.9.1",
     "@tabler/icons-react": "^3.57.0",
